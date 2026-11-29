@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
 import { btnCls, Card, ConfigBanner, inputCls, labelCls, PageHeader } from "@/components/ui";
 import {
   AFFAIRS_BANK,
@@ -14,6 +15,7 @@ import {
   pickWords,
   pupilGamesOpen,
   saveGameMode,
+  schoolGamesOpen,
   scramble,
   type GameMode,
 } from "@/lib/games";
@@ -26,10 +28,13 @@ const GAME_TABS: { id: GameTab; label: string }[] = [
   { id: "affairs", label: "Current Affairs" },
 ];
 
-/** Games are for pupils, parents and teachers. They open on
- *  Saturday and Sunday by default; a parent can open them for
- *  their own child on weekdays too, or block them even on
- *  weekends. The school admin and the platform owner do not play. */
+/** Games are for pupils, parents and teachers. They are a premium
+ *  feature: they open only when the school is on Premium or Diamond,
+ *  or when games are switched on singly for the school. On top of
+ *  that plan gate they open on Saturday and Sunday by default; a
+ *  parent can open them for their own child on weekdays too, or
+ *  block them even on weekends. The school admin and the platform
+ *  owner do not play. */
 export default function GamesContent() {
   const { schoolId, profile, loading: authLoading } = useAuth();
   const [tab, setTab] = useState<GameTab>("numbers");
@@ -48,17 +53,31 @@ export default function GamesContent() {
       setReason("role");
       return;
     }
-    if (!isStudent) {
-      setOpen(isWeekend());
-      setReason(isWeekend() ? "" : "weekday");
-      return;
-    }
-    if (!studentId) {
-      setOpen(false);
-      setReason("nolink");
-      return;
-    }
     (async () => {
+      // Plan gate first: Premium / Diamond, or games switched on singly.
+      if (schoolId) {
+        const { data: sch } = await supabase
+          .from("schools")
+          .select("plan, feature_games")
+          .eq("id", schoolId)
+          .maybeSingle();
+        const row = sch as { plan?: string | null; feature_games?: boolean | null } | null;
+        if (row && !schoolGamesOpen(row.plan, row.feature_games)) {
+          setOpen(false);
+          setReason("plan");
+          return;
+        }
+      }
+      if (!isStudent) {
+        setOpen(isWeekend());
+        setReason(isWeekend() ? "" : "weekday");
+        return;
+      }
+      if (!studentId) {
+        setOpen(false);
+        setReason("nolink");
+        return;
+      }
       const modes = await loadPupilGameModes(studentId);
       const ok = pupilGamesOpen(modes);
       setOpen(ok);
@@ -88,6 +107,15 @@ export default function GamesContent() {
               <p className="text-sm text-slate-600">
                 Games are for pupils, parents and teachers. The school admin
                 and the platform owner do not play.
+              </p>
+            </>
+          ) : reason === "plan" ? (
+            <>
+              <h2 className="mb-1 font-semibold">Games are a Premium feature</h2>
+              <p className="text-sm text-slate-600">
+                Your school is on the Basic plan, so games are closed for
+                now. Ask your school admin about Premium - or about
+                switching games on for your school.
               </p>
             </>
           ) : reason === "blocked" ? (
