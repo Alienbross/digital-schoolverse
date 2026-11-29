@@ -134,7 +134,7 @@ export default function Overview() {
       )}
       <PageHeader
         title={schoolName ? `Welcome - ${schoolName}` : "Welcome to Digital SchoolVerse"}
-        sub="Foundation + Admin core. Basics first - Advanced features live behind the paywall."
+        sub="Foundation + Admin core. Basic first - Premium and Diamond features live behind the paywall."
       />
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-6">
         {cards.map((c) => (
