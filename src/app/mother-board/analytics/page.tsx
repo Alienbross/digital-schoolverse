@@ -91,7 +91,7 @@ export default function MotherBoardAnalytics() {
         <p className="mt-3 text-xs text-slate-400">
           Fees collected sums recorded fee payments per school. Deeper
           analytics (at-risk pupils, attendance trends, fee collection over
-          time) live in the Advanced analytics feature, ported next from the
+          time) live in the Diamond analytics feature, ported next from the
           Muse portal.
         </p>
       </Card>
