@@ -30,6 +30,17 @@ export function pupilGamesOpen(
   return isWeekend(date);
 }
 
+/** Plan gate for games (migration 0032): games are a premium
+ *  feature, so they open only when the school is on Premium or
+ *  Diamond, or when games are switched on singly for the school.
+ *  The parent setting is a second gate on top of this one. */
+export function schoolGamesOpen(
+  plan: string | null | undefined,
+  featureGames?: boolean | null,
+): boolean {
+  return plan === "Premium" || plan === "Diamond" || featureGames === true;
+}
+
 export async function loadPupilGameModes(
   studentId: string,
 ): Promise<GameMode[]> {
