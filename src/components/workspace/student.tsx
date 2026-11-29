@@ -466,6 +466,10 @@ export default function StudentWorkspace() {
 }
 
 // ---------------------------------------------------------------- AI Study Tutor
+// Practice questions from the pupil's own subjects. Homework help and
+// topic explainers were removed from the AI list (27 Nov 2026) - this
+// section makes practice questions instead, using the existing
+// "questions" kind on POST /api/ai. The backend route is unchanged.
 
 function StudyTutorSection({
   schoolId, studentId, subjects,
@@ -475,7 +479,8 @@ function StudyTutorSection({
   subjects: Subject[];
 }) {
   const [subjectId, setSubjectId] = useState(subjects[0]?.id ?? "");
-  const [question, setQuestion] = useState("");
+  const [topic, setTopic] = useState("");
+  const [count, setCount] = useState("5");
   const [drafts, setDrafts] = useState<{ id: string; title: string; content: string; created_at: string }[]>([]);
   const [msg, setMsg] = useState("");
   const [aiLive, setAiLive] = useState(false);
@@ -487,7 +492,7 @@ function StudyTutorSection({
       .from("ai_drafts")
       .select("*")
       .eq("school_id", schoolId)
-      .eq("kind", "study_help")
+      .eq("kind", "questions")
       .eq("student_id", studentId)
       .order("created_at", { ascending: false })
       .limit(10);
@@ -495,29 +500,31 @@ function StudyTutorSection({
   };
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [schoolId, studentId]);
 
-  const ask = async (e: React.FormEvent) => {
+  const make = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!question.trim() || busy) return;
+    if (busy) return;
     const subj = subjects.find((s) => s.id === subjectId)?.name ?? "your subject";
-    // Demo template, unchanged from before - used when no AI key is
-    // configured, or when live AI fails.
-    const demoContent = `STUDY HELP - demo draft, no live AI. Your teacher can check this with you.\n\nYou asked (${subj}): ${question.trim()}\n\nHow to work it out:\n1. Say what the question is asking in your own words.\n2. Write down what you already know about it.\n3. Try one small step - then check it.\n4. If you get stuck, write down exactly where you got stuck and ask your teacher that part.\n\nQuick check for yourself: can you explain the answer to a friend? If not, try step 1 again.`;
-    const asked = question.trim();
+    const n = Math.max(1, Math.min(10, Number(count) || 5));
+    const about = topic.trim() ? ` on "${topic.trim()}"` : "";
+    // Demo template, unchanged in style from before - used when no AI key
+    // is configured, or when live AI fails.
+    const lines = Array.from({ length: n }, (_, i) => `${i + 1}. [Your practice question ${i + 1}${about} - e.g. "What is ...?" / "Work out ..." / "Explain why ..."]`).join("\n");
+    const demoContent = `PRACTICE QUESTIONS - demo draft, no live AI. Your teacher can check these with you.\n\n${subj}${about}\n\n${lines}\n\nWork through them one by one, then ask your teacher to check your answers.`;
     setBusy(true);
     try {
       const ai = await requestAiDraft({
-        kind: "study_help",
-        prompt: asked,
-        context: `Subject: ${subj}. The pupil is stuck on a question and asks: ${asked}`,
+        kind: "questions",
+        prompt: `Write ${n} practice questions for a pupil in ${subj}${about}.`,
+        context: `Subject: ${subj}. Topic: ${topic.trim() || "(any topic in the subject)"}. Number of questions: ${n}.`,
       });
       const content =
         ai.demo === false && ai.text
-          ? `${AI_LIVE_DRAFT_PREFIX}\n\nYou asked (${subj}): ${asked}\n\n${ai.text}`
+          ? `${AI_LIVE_DRAFT_PREFIX}\n\n${subj}${about}\n\n${ai.text}`
           : demoContent;
       const { error } = await supabase.from("ai_drafts").insert({
         school_id: schoolId,
-        kind: "study_help",
-        title: `${subj}: ${asked.slice(0, 60)}`,
+        kind: "questions",
+        title: `Practice questions: ${subj}${about}`,
         content,
         status: "Draft",
         subject_id: subjectId || null,
@@ -527,10 +534,10 @@ function StudyTutorSection({
         error
           ? `Could not save: ${error.message}`
           : ai.demo === false && ai.text === null
-            ? `${ai.error} Demo study guide saved below.`
-            : "Saved below. This is a study guide, not the answer - work through the steps.",
+            ? `${ai.error} Demo practice questions saved below.`
+            : "Saved below - work through them and ask your teacher to check your answers.",
       );
-      setQuestion("");
+      setTopic("");
       load();
     } finally {
       setBusy(false);
@@ -542,9 +549,9 @@ function StudyTutorSection({
       <Card>
         <h2 className="mb-1 font-semibold">AI Study Tutor</h2>
         <p className="mb-3 text-sm text-slate-500">
-          {aiLive ? AI_LIVE_NOTE : "Demo only - no live AI is connected."} It gives you steps to work a question out yourself, not the answer, and your teacher can see what you asked.
+          {aiLive ? AI_LIVE_NOTE : "Demo only - no live AI is connected."} Practice questions from your own subjects - work through them, then ask your teacher to check your answers.
         </p>
-        <form onSubmit={ask} className="space-y-3">
+        <form onSubmit={make} className="space-y-3">
           <div>
             <label className={labelCls}>Subject</label>
             <select className={inputCls} value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
@@ -552,16 +559,20 @@ function StudyTutorSection({
             </select>
           </div>
           <div>
-            <label className={labelCls}>What are you stuck on?</label>
-            <textarea className={inputCls} rows={3} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="e.g. I don't understand how to add fractions with different denominators" />
+            <label className={labelCls}>Topic (optional)</label>
+            <input className={inputCls} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. Fractions" />
           </div>
-          <button className={btnCls} disabled={busy}>{busy ? "Thinking..." : "Get study help"}</button>
+          <div>
+            <label className={labelCls}>How many questions?</label>
+            <input className={inputCls} value={count} inputMode="numeric" onChange={(e) => setCount(e.target.value)} />
+          </div>
+          <button className={btnCls} disabled={busy}>{busy ? "Thinking..." : "Make practice questions"}</button>
         </form>
         {msg && <p className="mt-3 text-sm font-medium text-royal">{msg}</p>}
       </Card>
       <Card>
-        <h2 className="mb-3 font-semibold">My study help</h2>
-        {drafts.length === 0 ? <p className="text-sm text-slate-500">Nothing yet - ask your first question.</p> : (
+        <h2 className="mb-3 font-semibold">My practice questions</h2>
+        {drafts.length === 0 ? <p className="text-sm text-slate-500">Nothing yet - make your first set of practice questions.</p> : (
           <ul className="space-y-2 text-sm">
             {drafts.map((d) => (
               <li key={d.id} className="rounded-lg bg-mist px-3 py-2">
