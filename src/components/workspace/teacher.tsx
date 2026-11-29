@@ -1051,7 +1051,7 @@ function LessonNotesSection({
     <div className="grid gap-4 md:grid-cols-2">
       <Card>
         <h2 className="mb-3 font-semibold">New lesson note</h2>
-        <p className="mb-3 text-xs text-slate-500">Saved as a draft you can edit later. The AI Teacher Assistant tab can draft the outline for you.</p>
+        <p className="mb-3 text-xs text-slate-500">Saved as a draft you can edit later.</p>
         <form onSubmit={save} className="space-y-3">
           <div>
             <label className={labelCls}>Class</label>
@@ -1418,7 +1418,7 @@ function AiAssistantSection({
   subjectName: (id: string | null) => string;
   className: (id: string) => string;
 }) {
-  const [tool, setTool] = useState<"lesson_notes" | "questions" | "report_comment" | "class_summary">("lesson_notes");
+  const [tool, setTool] = useState<"questions" | "report_comment" | "class_summary">("questions");
   const [classId, setClassId] = useState(myClasses[0]?.id ?? "");
   const [subjectId, setSubjectId] = useState("");
   const [topic, setTopic] = useState("");
@@ -1438,7 +1438,7 @@ function AiAssistantSection({
       .from("ai_drafts")
       .select("*")
       .eq("school_id", schoolId)
-      .in("kind", ["lesson_notes", "questions", "report_comment", "class_summary"])
+      .in("kind", ["questions", "report_comment", "class_summary"])
       .order("created_at", { ascending: false })
       .limit(20);
     setDrafts((data as AiDraft[] | null) ?? []);
@@ -1483,14 +1483,7 @@ function AiAssistantSection({
     let prompt = "";
     let context = "";
     let studentId: string | null = null;
-    if (tool === "lesson_notes") {
-      if (!topic.trim()) { setMsg("Enter a topic first."); return; }
-      title = `Lesson outline: ${topic.trim()} (${cls} - ${subj})`;
-      prompt = `Draft a lesson outline for ${subj}, class ${cls}, on the topic "${topic.trim()}".`;
-      context = `Class: ${cls}. Subject: ${subj}. Topic: ${topic.trim()}.${term ? ` Term: ${term.session} - ${term.name}.` : ""}`;
-      demoContent =
-        `DRAFT - ${AI_NOTE}\n\nLesson: ${topic.trim()} (${cls}, ${subj})\n\nObjectives:\n- Pupils can explain ${topic.trim()} in their own words.\n- Pupils can answer questions on ${topic.trim()}.\n\nOutline:\n1. Starter - ask what pupils already know about ${topic.trim()}.\n2. Teach - explain in small steps with an example on the board.\n3. Guided practice - work through two examples together.\n4. Independent work - pupils try questions on their own.\n5. Plenary - recap the key point of ${topic.trim()}.`;
-    } else if (tool === "questions") {
+    if (tool === "questions") {
       if (!topic.trim()) { setMsg("Enter a topic first."); return; }
       const n = Math.max(1, Math.min(10, Number(count) || 5));
       const lines = Array.from({ length: n }, (_, i) => `${i + 1}. [Replace with your own question ${i + 1} on ${topic.trim()} - e.g. “What is …?” / “Work out …” / “Explain why …”]`).join("\n");
@@ -1559,7 +1552,6 @@ function AiAssistantSection({
   };
 
   const toolLabel: Record<string, string> = {
-    lesson_notes: "Lesson notes",
     questions: "Test / exam questions",
     report_comment: "Report comment (from real scores)",
     class_summary: "Class summary",
@@ -1570,7 +1562,7 @@ function AiAssistantSection({
       <Card>
         <h2 className="mb-1 font-semibold">AI Teacher Assistant</h2>
         <p className="mb-3 text-sm text-slate-500">
-          Four drafting tools. Every result is a <strong>draft</strong> - you review and approve it before anyone sees it, and it never changes a grade. {aiLive ? AI_LIVE_NOTE : AI_NOTE}
+          Three drafting tools. Every result is a <strong>draft</strong> - you review and approve it before anyone sees it, and it never changes a grade. {aiLive ? AI_LIVE_NOTE : AI_NOTE}
         </p>
         <div className="mb-3 flex flex-wrap gap-2">
           {(Object.keys(toolLabel) as (typeof tool)[]).map((k) => (
@@ -1592,7 +1584,7 @@ function AiAssistantSection({
               {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </div>
-          {(tool === "lesson_notes" || tool === "questions") && (
+          {tool === "questions" && (
             <div>
               <label className={labelCls}>Topic</label>
               <input className={inputCls} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. Fractions" />
