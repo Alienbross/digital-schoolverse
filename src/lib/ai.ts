@@ -10,12 +10,10 @@
 import { supabase } from "@/lib/supabase";
 
 export type AiKind =
-  | "lesson_notes"
   | "questions"
   | "report_comment"
   | "class_summary"
-  | "parent_summary"
-  | "study_help";
+  | "parent_summary";
 
 export type AiResult =
   | { demo: true }
