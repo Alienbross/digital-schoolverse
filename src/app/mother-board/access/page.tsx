@@ -4,7 +4,7 @@ const ROWS: { who: string; can: string[]; cannot: string[] }[] = [
   {
     who: "Platform owner - Mother Board (you)",
     can: [
-      "Create, suspend and delete schools; set any school's plan (Basics / Advanced) and status (Trial / Active / Suspended).",
+      "Create, suspend and delete schools; set any school's plan (Basic / Premium / Diamond) and status (Trial / Active / Suspended).",
       "Generate, resend, revoke and reset ANY login - school admin, teacher, student or parent - in any school.",
       "See every school's people, complaints, fees and analytics across the whole platform.",
       "Delete a school and all of its data.",
