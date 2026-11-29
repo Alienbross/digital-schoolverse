@@ -53,14 +53,14 @@ export default function MotherBoardOverview() {
   const schoolName = (id: string) =>
     schools.find((s) => s.id === id)?.name ?? "-";
   const active = schools.filter((s) => s.status === "Active").length;
-  const advanced = schools.filter((s) => s.plan === "Advanced").length;
+  const paid = schools.filter((s) => s.plan === "Premium" || s.plan === "Diamond").length;
 
   const stats = [
     { label: "Schools", value: schools.length, sub: `${active} active`, href: "/mother-board/schools" },
     { label: "Logins", value: logins, sub: "admins, teachers, students, parents", href: "/mother-board/logins" },
     { label: "Pending invites", value: pendingInvites, sub: "waiting to be accepted", href: "/mother-board/invites" },
     { label: "Open complaints", value: openComplaints, sub: "across all schools", href: "/mother-board/support" },
-    { label: "Advanced plans", value: advanced, sub: `of ${schools.length} schools`, href: "/mother-board/plans" },
+    { label: "Paid plans", value: paid, sub: `of ${schools.length} schools`, href: "/mother-board/plans" },
   ];
 
   return (
