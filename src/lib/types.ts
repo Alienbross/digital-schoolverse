@@ -17,6 +17,10 @@ export type School = {
   // Admission form fee (migration 0007): amount in naira + on/off.
   admission_fee_amount?: number | null;
   admission_fee_required?: boolean;
+  // Per-feature switches (migration 0032): a single premium feature
+  // switched on without taking a whole tier. False = not switched on.
+  feature_games?: boolean | null;
+  feature_ai?: boolean | null;
   // Registration phases (migration 0006): each role registers only
   // while its phase is open. All closed by default.
   reg_teacher_open?: boolean;
