@@ -22,7 +22,7 @@ export default function MotherBoardSchools() {
   const [slugTouched, setSlugTouched] = useState(false);
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [plan, setPlan] = useState("Basics");
+  const [plan, setPlan] = useState("Basic");
   const [adminEmail, setAdminEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -216,7 +216,7 @@ export default function MotherBoardSchools() {
             <div><label className={labelCls}>School phone</label><input className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
             <div><label className={labelCls}>Plan</label>
               <select className={inputCls} value={plan} onChange={(e) => setPlan(e.target.value)}>
-                <option>Basics</option><option>Advanced</option>
+                <option>Basic</option><option>Premium</option><option>Diamond</option>
               </select></div>
             <div><label className={labelCls}>School admin email (optional - creates their invite now)</label><input className={inputCls} type="email" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder="admin@school.com" /></div>
             <button className={btnCls} disabled={busy}>Create school</button>
@@ -290,7 +290,7 @@ export default function MotherBoardSchools() {
                         value={s.plan}
                         onChange={(e) => changePlan(s, e.target.value)}
                       >
-                        <option>Basics</option><option>Advanced</option>
+                        <option>Basic</option><option>Premium</option><option>Diamond</option>
                       </select>
                       {s.status === "Suspended" ? (
                         <button className="font-semibold text-green-700" onClick={() => setStatus(s, "Active")}>
