@@ -257,7 +257,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </header>
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6">
           <InstallBanner />
-          {children}
+          <div key={pathname} className="dsv-page-in">
+            {children}
+          </div>
         </main>
       </div>
     );
@@ -301,7 +303,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
           </header>
           <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6">
             <InstallBanner />
+            <div key={pathname} className="dsv-page-in">
             {children}
+          </div>
           </main>
         </div>
       </div>
@@ -311,7 +315,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
   if (loading) {
     return (
       <main className="mx-auto w-full max-w-5xl px-4 py-12">
-        <p className="text-sm text-slate-500">Loading…</p>
+        <div className="space-y-3" aria-label="Loading">
+          <div className="dsv-shimmer h-8 w-56 rounded-lg" />
+          <div className="dsv-shimmer h-24 w-full rounded-2xl" />
+          <div className="dsv-shimmer h-24 w-full rounded-2xl" />
+        </div>
       </main>
     );
   }
@@ -635,7 +643,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6">
           <InstallBanner />
           {profile && <PendingBanner profile={profile} />}
-          {children}
+          <div key={pathname} className="dsv-page-in">
+            {children}
+          </div>
         </main>
       </div>
     </div>
