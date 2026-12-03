@@ -17,6 +17,10 @@ export type School = {
   // Admission form fee (migration 0007): amount in naira + on/off.
   admission_fee_amount?: number | null;
   admission_fee_required?: boolean;
+  // Day / boarding setup fees (migration 0033): amount in naira,
+  // 0 = unset. Set by the admin under School Setup.
+  day_setup_fee?: number | null;
+  boarding_setup_fee?: number | null;
   // Per-feature switches (migration 0032): a single premium feature
   // switched on without taking a whole tier. False = not switched on.
   feature_games?: boolean | null;
@@ -155,6 +159,13 @@ export type Student = {
   last_name: string;
   gender: string | null;
   date_of_birth: string | null;
+  // Day or boarding pupil (migration 0033). Default 'day'.
+  student_type?: string | null;
+  // Incoming transfer (migration 0034): marked on the pupil record.
+  is_transfer?: boolean | null;
+  transfer_previous_school?: string | null;
+  transfer_reason?: string | null;
+  transfer_notes?: string | null;
   // Guardian phone or email given at class-link registration
   // (migration 0031). Null for pupils from the file upload.
   guardian_contact?: string | null;
@@ -239,6 +250,16 @@ export type AdmissionApplication = {
   fee_amount: number | null;
   fee_reference: string | null;
   fee_channel: string | null;
+  // Day / boarding (migration 0033): type picked at application
+  // and the setup fee for that type at the time of applying.
+  student_type?: string | null;
+  setup_fee_amount?: number | null;
+  // Incoming transfer (migration 0034): previous school is the
+  // existing previous_school field; reason and previous records /
+  // notes are the two fields below.
+  is_transfer?: boolean | null;
+  transfer_reason?: string | null;
+  transfer_notes?: string | null;
   created_at: string;
 };
 
@@ -271,6 +292,8 @@ export type AdmissionSettings = {
     logo_url: string | null;
   };
   fee: { required: boolean; amount: number };
+  // Day / boarding setup fees (migration 0033): 0 = unset.
+  setup_fees?: { day: number; boarding: number };
   current_term: { id: string; session: string; name: string } | null;
   terms: { id: string; session: string; name: string; is_current: boolean }[];
   classes: RegistrationClass[];
