@@ -213,6 +213,28 @@ export default function Setup() {
     load();
   };
 
+  // Weekly digest for parents (migration 0039): non-urgent parent
+  // notifications wait for the weekly summary instead of alerting
+  // straight away. Urgent alerts (sickbay, emergency, sent home)
+  // always go straight away.
+  const toggleDigest = async (on: boolean) => {
+    if (!school) return;
+    setBusy(true);
+    const { error } = await supabase
+      .from("schools")
+      .update({ weekly_digest_enabled: on })
+      .eq("id", school.id);
+    setMsg(
+      error
+        ? `Could not change: ${error.message}`
+        : on
+          ? "Weekly summaries switched on - non-urgent parent notifications now wait for the weekly summary."
+          : "Weekly summaries switched off - parents are notified straight away again.",
+    );
+    setBusy(false);
+    load();
+  };
+
   // Portal colour (migration 0010): the admin's manual pick, the
   // logo colour, or the default Royal Blue.
   const savePickedColor = async () => {
@@ -537,6 +559,34 @@ export default function Setup() {
                 </div>
                 <button className={btnCls} disabled={busy || readOnly}>Save setup fees</button>
               </form>
+            </div>
+          ) : (
+            <p className="text-sm text-slate-500">Save the school profile first.</p>
+          )}
+        </Card>
+        <Card>
+          <h2 className="mb-3 font-semibold">Weekly summaries for parents</h2>
+          <p className="mb-3 text-sm text-slate-500">
+            When this is on, parents get one weekly summary instead of a
+            notification for everything teachers record. Only urgent
+            things - sickbay, emergency, sent home - notify parents
+            straight away.
+          </p>
+          {school ? (
+            <div className="flex items-center justify-between rounded-lg bg-mist px-3 py-2 text-sm">
+              <span>
+                Weekly summaries{" "}
+                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${school.weekly_digest_enabled !== false ? "bg-green-100 text-green-700" : "bg-slate-200 text-slate-600"}`}>
+                  {school.weekly_digest_enabled !== false ? "On" : "Off"}
+                </span>
+              </span>
+              <button
+                className="font-semibold text-royal"
+                disabled={busy || readOnly}
+                onClick={() => toggleDigest(school.weekly_digest_enabled === false)}
+              >
+                {school.weekly_digest_enabled !== false ? "Switch off" : "Switch on"}
+              </button>
             </div>
           ) : (
             <p className="text-sm text-slate-500">Save the school profile first.</p>
