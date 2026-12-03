@@ -39,6 +39,8 @@ export default function ClassRegisterForm({
   const [dateOfBirth, setDateOfBirth] = useState("");
   const [gender, setGender] = useState("");
   const [guardianContact, setGuardianContact] = useState("");
+  // Day / boarding (migration 0033).
+  const [studentType, setStudentType] = useState<"day" | "boarding">("day");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -124,6 +126,7 @@ export default function ClassRegisterForm({
       dateOfBirth,
       gender,
       guardianContact: guardianContact.trim(),
+      studentType,
     };
 
     // Already signed in: finish the registration straight away.
@@ -283,6 +286,13 @@ export default function ClassRegisterForm({
                     <option value="">- Pick one -</option>
                     <option value="Male">Male</option>
                     <option value="Female">Female</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Pupil type</label>
+                  <select className={inputCls} value={studentType} onChange={(e) => setStudentType(e.target.value as "day" | "boarding")}>
+                    <option value="day">Day pupil</option>
+                    <option value="boarding">Boarding pupil</option>
                   </select>
                 </div>
               </div>
