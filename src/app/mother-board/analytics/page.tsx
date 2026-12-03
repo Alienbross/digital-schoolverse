@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import type { School } from "@/lib/types";
 import { schoolCounts } from "@/lib/mother-board";
 import { Card } from "@/components/ui";
+import { CountUp } from "@/components/count-up";
 
 type Row = {
   school: School;
@@ -61,7 +62,7 @@ export default function MotherBoardAnalytics() {
           { label: "Fees collected (all schools)", value: fmt(totals.fees) },
         ].map((s) => (
           <Card key={s.label}>
-            <p className="text-2xl font-bold text-royal">{s.value}</p>
+            <p className="text-2xl font-bold text-royal">{typeof s.value === "number" ? <CountUp value={s.value} /> : s.value}</p>
             <p className="text-sm text-slate-500">{s.label}</p>
           </Card>
         ))}
@@ -77,7 +78,7 @@ export default function MotherBoardAnalytics() {
                 <span className="text-xs text-slate-500">{r.school.plan} · {r.school.status}</span>
               </div>
               <div className="mt-2 h-2 w-full rounded bg-white">
-                <div className="h-2 rounded bg-royal" style={{ width: `${Math.round((r.students / maxStudents) * 100)}%` }} />
+                <div className="dsv-bar h-2 rounded bg-royal" style={{ width: `${Math.round((r.students / maxStudents) * 100)}%` }} />
               </div>
               <p className="mt-2 text-xs text-slate-500">
                 {r.students} pupils · {r.teachers} teachers · {r.parents} parents ·{" "}
