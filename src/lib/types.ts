@@ -25,6 +25,9 @@ export type School = {
   // switched on without taking a whole tier. False = not switched on.
   feature_games?: boolean | null;
   feature_ai?: boolean | null;
+  // Weekly digest for parents (migration 0039): when on, non-urgent
+  // parent notifications wait for the weekly summary.
+  weekly_digest_enabled?: boolean | null;
   // Registration phases (migration 0006): each role registers only
   // while its phase is open. All closed by default.
   reg_teacher_open?: boolean;
