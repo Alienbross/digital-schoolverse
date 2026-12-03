@@ -17,7 +17,7 @@ export function ConfigBanner() {
 
 export function Card({ children }: { children: ReactNode }) {
   return (
-    <div className="rounded-2xl border border-line bg-white p-4 shadow-sm">
+    <div className="rounded-2xl border border-line bg-white p-4 shadow-sm transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md">
       {children}
     </div>
   );
