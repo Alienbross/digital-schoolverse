@@ -27,6 +27,7 @@ const SCHOOL_NAV = [
   { href: "/votes", label: "Voting" },
   { href: "/news", label: "School News" },
   { href: "/sickbay", label: "Sickbay Alerts" },
+  { href: "/records", label: "Records Centre" },
   { href: "/summaries", label: "Summaries" },
   { href: "/homework-reminders", label: "Homework Reminders" },
   { href: "/plan", label: "Plan & Roadmap" },
