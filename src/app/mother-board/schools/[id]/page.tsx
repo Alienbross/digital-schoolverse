@@ -10,6 +10,17 @@ import { schoolPath, slugify, slugProblem } from "@/lib/slug";
 import type { Parent, Role, School, SchoolInvite, Student, Teacher } from "@/lib/types";
 import { schoolCounts } from "@/lib/mother-board";
 import { LogoUploadField, SchoolLogo } from "@/components/school-logo";
+import { AiAvatarPicker } from "@/components/ai-avatar";
+import { PrimaryColorField } from "@/components/primary-color-picker";
+import {
+  DEFAULT_PRIMARY_COLOR,
+  effectivePrimaryColor,
+  extractPrimaryColorFromUrl,
+  isValidHexColor,
+  normalizeHexColor,
+  notifyBrandingChanged,
+  primaryColorLabel,
+} from "@/lib/branding";
 import { btnCls, Card, inputCls, labelCls } from "@/components/ui";
 
 const ROLES: Role[] = ["school_admin", "teacher", "student", "parent"];
@@ -31,6 +42,7 @@ export default function SchoolControl() {
   const [msg, setMsg] = useState("");
   const [inviteUrl, setInviteUrl] = useState("");
   const [slugEdit, setSlugEdit] = useState("");
+  const [colorHex, setColorHex] = useState(DEFAULT_PRIMARY_COLOR);
   const [copied, setCopied] = useState(false);
 
   const schoolUrl = school?.slug
@@ -68,6 +80,7 @@ export default function SchoolControl() {
     const { data: s } = await supabase.from("schools").select("*").eq("id", schoolId).single();
     if (!s) return;
     setSchool(s as School);
+    setColorHex(effectivePrimaryColor(s as School));
     setCounts(await schoolCounts(schoolId));
     const { data: t } = await supabase.from("teachers").select("*").eq("school_id", schoolId).order("last_name");
     setTeachers((t as Teacher[]) ?? []);
@@ -129,6 +142,74 @@ export default function SchoolControl() {
   const revokeInvite = async (inv: SchoolInvite) => {
     const { error } = await supabase.from("invites").update({ status: "Revoked" }).eq("id", inv.id);
     setMsg(error ? `Could not revoke: ${error.message}` : "Invite revoked.");
+    load();
+  };
+
+  const savePickedColor = async () => {
+    if (!school) return;
+    const color = normalizeHexColor(colorHex);
+    if (!color) {
+      setMsg("Pick a valid colour, e.g. #1D4ED8.");
+      return;
+    }
+    const { error } = await supabase
+      .from("schools")
+      .update({ primary_color: color, primary_color_source: "manual" })
+      .eq("id", school.id);
+    setMsg(
+      error
+        ? `Could not save the colour: ${error.message}`
+        : `Portal colour set to ${color} - it now colours buttons, links and the active menu item.`,
+    );
+    notifyBrandingChanged();
+    load();
+  };
+
+  const applyLogoColor = async () => {
+    if (!school) return;
+    let color = normalizeHexColor(school.logo_color);
+    if (!color && school.logo_url) {
+      color = await extractPrimaryColorFromUrl(school.logo_url);
+    }
+    if (!color) {
+      setMsg("No colour could be read from the logo - upload the logo again or pick a colour below.");
+      return;
+    }
+    const { error } = await supabase
+      .from("schools")
+      .update({ primary_color: color, logo_color: color, primary_color_source: "logo" })
+      .eq("id", school.id);
+    setMsg(
+      error
+        ? `Could not save the colour: ${error.message}`
+        : `Portal colour set to the logo colour ${color}.`,
+    );
+    notifyBrandingChanged();
+    load();
+  };
+
+  const resetDefaultColor = async () => {
+    if (!school) return;
+    const { error } = await supabase
+      .from("schools")
+      .update({ primary_color: null, primary_color_source: null })
+      .eq("id", school.id);
+    setMsg(
+      error
+        ? `Could not reset the colour: ${error.message}`
+        : "Portal colour reset to the default Royal Blue.",
+    );
+    notifyBrandingChanged();
+    load();
+  };
+
+  const saveAvatar = async (avatar: string) => {
+    if (!school) return;
+    const { error } = await supabase
+      .from("schools")
+      .update({ ai_avatar: avatar })
+      .eq("id", school.id);
+    setMsg(error ? `Could not save AI avatar: ${error.message}` : `${school.name} now uses the ${avatar} AI avatar.`);
     load();
   };
 
@@ -194,6 +275,61 @@ export default function SchoolControl() {
       )}
 
       <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <Card>
+          <h2 className="mb-3 font-semibold">AI avatar</h2>
+          <AiAvatarPicker value={school.ai_avatar} onChange={(id) => void saveAvatar(id)} />
+          <p className="mt-2 text-xs text-slate-400">
+            The icon users in this school see on the AI assistant. Each
+            school has its own, so every client feels unique. Only you
+            can change it, here on the Mother Board - the school admin
+            cannot.
+          </p>
+        </Card>
+        <Card>
+          <h2 className="mb-3 font-semibold">Primary colour</h2>
+          <p className="mb-3 flex items-center gap-2 rounded-lg bg-mist px-3 py-2 text-sm">
+            <span
+              className="inline-block h-6 w-6 shrink-0 rounded-full border border-line"
+              style={{ backgroundColor: effectivePrimaryColor(school) }}
+              aria-label={`Current portal colour ${effectivePrimaryColor(school)}`}
+            />
+            <span>
+              Current: <strong>{effectivePrimaryColor(school)}</strong>{" "}
+              - {primaryColorLabel(school)}
+            </span>
+          </p>
+          <PrimaryColorField hex={colorHex} onHexChange={setColorHex} />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={btnCls}
+              disabled={!isValidHexColor(colorHex)}
+              onClick={() => void savePickedColor()}
+            >
+              Save colour
+            </button>
+            <button
+              type="button"
+              className="rounded-lg border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50"
+              disabled={!school.logo_color && !school.logo_url}
+              onClick={() => void applyLogoColor()}
+            >
+              Use logo colour
+            </button>
+            <button
+              type="button"
+              className="rounded-lg border border-line px-4 py-2 text-sm font-semibold"
+              onClick={() => void resetDefaultColor()}
+            >
+              Reset to default Royal Blue
+            </button>
+          </div>
+          <p className="mt-2 text-xs text-slate-400">
+            Sets the school portal colour to match its logo. Only you can
+            set it here, on the Mother Board - the school admin keeps
+            their own override in School Setup.
+          </p>
+        </Card>
         <Card>
           <h2 className="mb-3 font-semibold">School logo</h2>
           <LogoUploadField
