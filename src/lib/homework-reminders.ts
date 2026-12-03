@@ -23,6 +23,7 @@
 // src/lib/absence-emails.ts.
 
 import { supabase } from "@/lib/supabase";
+import { notifyParentsDigestAware } from "@/lib/weekly-digest";
 
 export type HomeworkAssignmentInput = {
   id?: string;
@@ -195,10 +196,13 @@ export async function notifyHomeworkGiven(
     return { notifiedPupils: 0, notifiedParents: 0 };
   }
   // Write via the notify_recipients RPC (migration 0027): teachers
-  // can notify through it, direct inserts are admin-only.
-  const [pupilsRes, parentsRes] = await Promise.all([
+  // can notify through it, direct inserts are admin-only. Pupils are
+  // notified straight away; parents go through the weekly digest
+  // (migration 0039) - queued for the weekly summary when it is on,
+  // notified straight away when it is off.
+  const pupilsRes =
     pupilRecipients.length > 0
-      ? supabase.rpc("notify_recipients", {
+      ? await supabase.rpc("notify_recipients", {
           p_school_id: assignment.school_id,
           p_recipient_ids: pupilRecipients,
           p_kind: "homework",
@@ -206,29 +210,32 @@ export async function notifyHomeworkGiven(
           p_body: body,
           p_link: "/student",
         })
-      : Promise.resolve({ data: 0, error: null }),
-    parentRecipients.length > 0
-      ? supabase.rpc("notify_recipients", {
-          p_school_id: assignment.school_id,
-          p_recipient_ids: parentRecipients,
-          p_kind: "homework",
-          p_title: title,
-          p_body: body,
-          p_link: "/parent",
-        })
-      : Promise.resolve({ data: 0, error: null }),
-  ]);
-  const error = pupilsRes.error ?? parentsRes.error;
+      : { data: 0, error: null };
+  let parentsCount = 0;
+  let parentsError: string | undefined;
+  if (parentRecipients.length > 0) {
+    const res = await notifyParentsDigestAware({
+      schoolId: assignment.school_id,
+      parentProfileIds: parentRecipients,
+      kind: "homework",
+      title,
+      body,
+      link: "/parent",
+    });
+    parentsCount = res.notified + res.queued;
+    parentsError = res.error;
+  }
+  const error = pupilsRes.error ? pupilsRes.error.message : parentsError;
   if (error) {
     return {
       notifiedPupils: 0,
       notifiedParents: 0,
-      error: `Homework was saved, but the in-portal alerts could not be written: ${error.message}`,
+      error: `Homework was saved, but the in-portal alerts could not be written: ${error}`,
     };
   }
   return {
     notifiedPupils: typeof pupilsRes.data === "number" ? pupilsRes.data : pupilRecipients.length,
-    notifiedParents: typeof parentsRes.data === "number" ? parentsRes.data : parentRecipients.length,
+    notifiedParents: parentsCount,
   };
 }
 
@@ -376,17 +383,17 @@ export async function ensureEveningReminders(
             })
           : Promise.resolve({ data: 0, error: null }),
         parentIds2.length > 0
-          ? supabase.rpc("notify_recipients", {
-              p_school_id: schoolId,
-              p_recipient_ids: parentIds2,
-              p_kind: "homework-evening",
-              p_title: job.title,
-              p_body: job.body,
-              p_link: "/parent",
-            })
-          : Promise.resolve({ data: 0, error: null }),
+          ? notifyParentsDigestAware({
+              schoolId,
+              parentProfileIds: parentIds2,
+              kind: "homework-evening",
+              title: job.title,
+              body: job.body,
+              link: "/parent",
+            }).then((r) => (r.error ? { message: r.error } : null))
+          : Promise.resolve(null),
       ]);
-      return a.error ?? b.error;
+      return a.error ?? b;
     }),
   );
   const firstError = results.find((e) => e);
