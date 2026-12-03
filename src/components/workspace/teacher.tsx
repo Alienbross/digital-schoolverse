@@ -32,7 +32,7 @@ import TimetableView from "@/components/workspace/timetable-view";
 import MessagesPanel from "@/components/workspace/messages-panel";
 import ComplaintWizard from "@/components/workspace/complaint-wizard";
 import { notifyHomeworkGiven } from "@/lib/homework-reminders";
-import { AiAvatar } from "@/components/ai-avatar";
+import { AiAvatar, AiTypingDots } from "@/components/ai-avatar";
 import {
   AI_LIVE_DRAFT_PREFIX,
   AI_LIVE_NOTE,
@@ -1562,8 +1562,9 @@ function AiAssistantSection({
     <div className="space-y-4">
       <Card>
         <div className="mb-1 flex items-center gap-2">
-          <AiAvatar schoolId={schoolId} size={40} />
+          <AiAvatar schoolId={schoolId} size={40} className={busy ? "dsv-avatar-bob" : ""} />
           <h2 className="font-semibold">AI Teacher Assistant</h2>
+          {busy && <AiTypingDots />}
         </div>
         <p className="mb-3 text-sm text-slate-500">
           Three drafting tools. Every result is a <strong>draft</strong> - you review and approve it before anyone sees it, and it never changes a grade. {aiLive ? AI_LIVE_NOTE : AI_NOTE}
