@@ -88,18 +88,17 @@ export default function ExtraLessons({
       .eq("school_id", schoolId)
       .order("name");
     setSubjects((s as typeof subjects | null) ?? []);
-    const { data: t } = await supabase
-      .from("teachers")
-      .select("id, first_name, last_name")
-      .eq("school_id", schoolId)
-      .order("last_name");
-    setTeachers((t as typeof teachers | null) ?? []);
-    const { data: st } = await supabase
-      .from("students")
-      .select("id, first_name, last_name")
-      .eq("school_id", schoolId)
-      .order("last_name");
-    setStudents((st as typeof students | null) ?? []);
+    // Teacher and pupil names come from the school_people RPC
+    // (migration 0040): direct client reads of teachers / students
+    // can be blocked by RLS and render as "A teacher" / "A pupil",
+    // so names are resolved server-side for our school.
+    const { data: people } = await supabase.rpc("school_people", { p_school_id: schoolId });
+    const p = (people as {
+      teachers?: typeof teachers;
+      students?: typeof students;
+    } | null) ?? {};
+    setTeachers(p.teachers ?? []);
+    setStudents(p.students ?? []);
   };
 
   useEffect(() => {
