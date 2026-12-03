@@ -15,7 +15,7 @@ import MessagesPanel from "@/components/workspace/messages-panel";
 import ComplaintWizard from "@/components/workspace/complaint-wizard";
 import CbtPlayer from "@/components/workspace/cbt-player";
 import { ensureEveningReminders } from "@/lib/homework-reminders";
-import { AiAvatar } from "@/components/ai-avatar";
+import { AiAvatar, AiTypingDots } from "@/components/ai-avatar";
 import { todayStr } from "@/lib/roles";
 import {
   AI_LIVE_DRAFT_PREFIX,
@@ -549,8 +549,9 @@ function StudyTutorSection({
     <div className="grid gap-4 md:grid-cols-2">
       <Card>
         <div className="mb-1 flex items-center gap-2">
-          <AiAvatar schoolId={schoolId} size={40} />
+          <AiAvatar schoolId={schoolId} size={40} className={busy ? "dsv-avatar-bob" : ""} />
           <h2 className="font-semibold">AI Study Tutor</h2>
+          {busy && <AiTypingDots />}
         </div>
         <p className="mb-3 text-sm text-slate-500">
           {aiLive ? AI_LIVE_NOTE : "Demo only - no live AI is connected."} Practice questions from your own subjects - work through them, then ask your teacher to check your answers.
