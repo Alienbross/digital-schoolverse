@@ -237,3 +237,5 @@ Without env vars the app still builds and runs, but shows a
 <!-- Trigger redeploy: sickbay parent alert fix (migration 0029) and student bio to parents -->
 --- trigger ---
 <!-- trigger: plan split 0032 deployed -->
+
+<!-- trigger: migration 0040 RLS fixes -->
