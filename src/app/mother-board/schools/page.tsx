@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
-import { createInvite, inviteLink, sendInviteEmail } from "@/lib/invites";
+import { createAuthUserForInvite, createInvite, inviteLink, sendInviteEmail } from "@/lib/invites";
 import { schoolPath, slugify, slugProblem } from "@/lib/slug";
-import type { School } from "@/lib/types";
+import type { School, SchoolInvite } from "@/lib/types";
 import { schoolCounts } from "@/lib/mother-board";
 import { SchoolLogo } from "@/components/school-logo";
+import PasswordInput from "@/components/password-input";
 import { btnCls, Card, inputCls, labelCls } from "@/components/ui";
 
 type Counts = { students: number; teachers: number; parents: number; openComplaints: number };
@@ -24,9 +25,13 @@ export default function MotherBoardSchools() {
   const [phone, setPhone] = useState("");
   const [plan, setPlan] = useState("Basic");
   const [adminEmail, setAdminEmail] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [inviteUrl, setInviteUrl] = useState("");
+  // Pending school-admin invite per school, so the link stays visible
+  // on the school row - it is not lost when this page reloads.
+  const [adminInvites, setAdminInvites] = useState<Record<string, SchoolInvite>>({});
   // Inline slug editing per school: slug text being edited, by school id.
   const [editSlug, setEditSlug] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState("");
@@ -51,6 +56,17 @@ export default function MotherBoardSchools() {
     const next: Record<string, Counts> = {};
     for (const s of list) next[s.id] = await schoolCounts(s.id);
     setCounts(next);
+    const { data: inv } = await supabase
+      .from("invites")
+      .select("*")
+      .eq("role", "school_admin")
+      .eq("status", "Pending")
+      .order("created_at", { ascending: false });
+    const bySchool: Record<string, SchoolInvite> = {};
+    for (const row of (inv as SchoolInvite[]) ?? []) {
+      if (!bySchool[row.school_id]) bySchool[row.school_id] = row;
+    }
+    setAdminInvites(bySchool);
   };
 
   useEffect(() => {
@@ -70,6 +86,12 @@ export default function MotherBoardSchools() {
     setBusy(true);
     setMsg("");
     setInviteUrl("");
+    const adminPw = adminPassword.trim();
+    if (adminEmail.trim() && adminPw && adminPw.length < 8) {
+      setMsg("The admin password needs at least 8 characters - or leave it blank and the admin sets their own password from the invite link.");
+      setBusy(false);
+      return;
+    }
     const { data, error } = await supabase
       .from("schools")
       .insert({
@@ -97,12 +119,31 @@ export default function MotherBoardSchools() {
     const school = data as School;
     let note = `School ${school.name} created (Trial, ${plan}) - its address is ${schoolPath(school.slug)}.`;
     if (adminEmail.trim()) {
+      // The admin's login, created here so they can sign in straight
+      // away: a throwaway client creates their auth account with the
+      // password set above, without touching the owner's session.
+      // If no password was set, or the login could not be created
+      // (e.g. that email already has a login), the invite link below
+      // is the fallback - the admin sets a password from the link.
+      let authReady = false;
+      if (adminPw) {
+        const created = await createAuthUserForInvite({
+          email: adminEmail.trim(),
+          password: adminPw,
+        });
+        if (created.ok) {
+          authReady = true;
+        } else {
+          note += ` The admin login could not be created (${created.error}) - the admin sets a password from the invite link instead.`;
+        }
+      }
       const res = await createInvite({
         email: adminEmail.trim(),
         role: "school_admin",
         schoolId: school.id,
         schoolName: school.name,
         createdBy: user?.id ?? null,
+        authCreated: authReady,
       });
       if (res.invite) {
         const link = inviteLink(res.invite.token, school.slug);
@@ -115,15 +156,21 @@ export default function MotherBoardSchools() {
           role: "school_admin",
           link,
         });
-        note += emailed.sent
-          ? " Admin invite created - invite email sent, and the link is shown below."
-          : " Admin invite created - share the link below.";
+        if (emailed.sent) {
+          note += authReady
+            ? " Admin invite created - invite email sent. The admin signs in with the password you set."
+            : " Admin invite created - invite email sent, and the link is shown below.";
+        } else {
+          note += authReady
+            ? " No invite email was sent (live email is not connected yet) - share the link below AND the password you set with the admin yourself. The admin signs in with them."
+            : " No invite email was sent (live email is not connected yet) - share the link below with the admin yourself. The admin opens it and sets a password.";
+        }
       } else {
         note += ` But the admin invite failed: ${res.error}`;
       }
     }
     setMsg(note);
-    setName(""); setSlug(""); setSlugTouched(false); setEmail(""); setPhone(""); setAdminEmail("");
+    setName(""); setSlug(""); setSlugTouched(false); setEmail(""); setPhone(""); setAdminEmail(""); setAdminPassword("");
     setBusy(false);
     load();
   };
@@ -185,14 +232,21 @@ export default function MotherBoardSchools() {
         <Card>
           <h2 className="mb-2 font-semibold">Admin invite link - share it with the school admin</h2>
           <p className="mb-2 break-all rounded-lg bg-mist px-3 py-2 font-mono text-xs">{inviteUrl}</p>
-          <p className="text-xs text-slate-500">
-            No email is sent yet - copy this link and send it yourself (email, WhatsApp, SMS). Live email sending plugs in later.
+          <p className="text-sm font-semibold text-ink">
+            No email was sent - live email is not connected yet. Copy this
+            link and send it to the admin yourself (WhatsApp, email, SMS).
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            If you set a password above, send that too - the admin signs in
+            with this link and that password. If you did not set one, the
+            admin opens the link and chooses a password there. The link
+            stays on the school row below and on the Invites page.
           </p>
           <button
             className="mt-2 text-sm font-semibold text-royal"
-            onClick={() => navigator.clipboard?.writeText(inviteUrl)}
+            onClick={() => copyText(inviteUrl, "new-invite")}
           >
-            Copy link
+            {copied === "new-invite" ? "Copied ✓" : "Copy link"}
           </button>
         </Card>
       )}
@@ -219,11 +273,23 @@ export default function MotherBoardSchools() {
                 <option>Basic</option><option>Premium</option><option>Diamond</option>
               </select></div>
             <div><label className={labelCls}>School admin email (optional - creates their invite now)</label><input className={inputCls} type="email" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder="admin@school.com" /></div>
+            <div>
+              <label className={labelCls}>School admin password (optional - their first password)</label>
+              <PasswordInput value={adminPassword} onChange={setAdminPassword} autoComplete="new-password" placeholder="At least 8 characters" />
+              <p className="mt-1 text-xs text-slate-400">
+                Set this and the admin signs in straight away with this email
+                and password - send them both yourself, no email is sent.
+                Leave it blank and the admin chooses a password from the
+                invite link instead.
+              </p>
+            </div>
             <button className={btnCls} disabled={busy}>Create school</button>
           </form>
           <p className="mt-3 text-xs text-slate-400">
-            New schools start on Trial. The admin accepts the invite, sets a
-            password, and logs in to set up their school.
+            New schools start on Trial. With a password set above, the admin
+            signs in at the school&apos;s login page with the email and
+            password you set. Without one, the admin opens the invite link
+            and sets a password there.
           </p>
         </Card>
 
@@ -271,6 +337,24 @@ export default function MotherBoardSchools() {
                         <span className="text-slate-400">No web address yet - set a short name below.</span>
                       )}
                     </p>
+                    {adminInvites[s.id] && (
+                      <p className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                        <span className="text-slate-500">
+                          Admin invite - Pending
+                          {adminInvites[s.id].auth_created ? " · login ready (password set at creation)" : " · admin sets a password from the link"}
+                          :
+                        </span>
+                        <span className="break-all font-mono text-royal">
+                          {inviteLink(adminInvites[s.id].token, s.slug)}
+                        </span>
+                        <button
+                          className="font-semibold text-royal"
+                          onClick={() => copyText(inviteLink(adminInvites[s.id].token, s.slug), `inv-${s.id}`)}
+                        >
+                          {copied === `inv-${s.id}` ? "Copied ✓" : "Copy invite link"}
+                        </button>
+                      </p>
+                    )}
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                       <label className="text-slate-500">Short name</label>
                       <input
