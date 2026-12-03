@@ -48,6 +48,13 @@ export default function AdmissionsApply({ slug }: { slug: string }) {
   const [prevSchool, setPrevSchool] = useState("");
   const [notes, setNotes] = useState("");
   const [source, setSource] = useState("Online form");
+  // Day / boarding (migration 0033): the setup fee charged follows
+  // this choice.
+  const [studentType, setStudentType] = useState<"day" | "boarding">("day");
+  // Incoming transfer (migration 0034).
+  const [isTransfer, setIsTransfer] = useState(false);
+  const [transferReason, setTransferReason] = useState("");
+  const [transferNotes, setTransferNotes] = useState("");
 
   // Test checkout (migration 0007): confirming here records a test
   // payment with the application - no real money moves.
@@ -92,8 +99,15 @@ export default function AdmissionsApply({ slug }: { slug: string }) {
   }
 
   const school = settings.school;
-  const feeOn = settings.fee.required && settings.fee.amount > 0;
-  const feeAmount = settings.fee.amount;
+  // Fee charged (migration 0033): the admission form fee (when on)
+  // plus the setup fee for the pupil type picked. Both start unset.
+  const formFee = settings.fee.required && settings.fee.amount > 0 ? settings.fee.amount : 0;
+  const setupFee =
+    studentType === "boarding"
+      ? Number(settings.setup_fees?.boarding ?? 0)
+      : Number(settings.setup_fees?.day ?? 0);
+  const feeOn = formFee + setupFee > 0;
+  const feeAmount = formFee + setupFee;
 
   const pickFile = (kind: AdmissionDocumentKind, file: File | null) => {
     if (!file) {
@@ -140,6 +154,10 @@ export default function AdmissionsApply({ slug }: { slug: string }) {
       setMsg("This school charges an admission form fee - confirm the test payment below first.");
       return;
     }
+    if (isTransfer && !prevSchool.trim()) {
+      setMsg("A transfer needs the previous school's name - fill it in above.");
+      return;
+    }
     setBusy(true);
     setMsg("");
     const res = await submitAdmissionApplication({
@@ -158,6 +176,11 @@ export default function AdmissionsApply({ slug }: { slug: string }) {
       feeAmount: feeOn ? feeAmount : null,
       feeReference: null, // issued server-side, see migration 0007
       feeChannel: feeOn ? feeChannel : null,
+      studentType,
+      setupFeeAmount: setupFee,
+      isTransfer,
+      transferReason: transferReason.trim() || "",
+      transferNotes: transferNotes.trim() || "",
     });
     if (!res.ok || !res.applicationId || !res.reference) {
       setMsg(res.error ?? "Could not submit the application.");
@@ -289,9 +312,37 @@ export default function AdmissionsApply({ slug }: { slug: string }) {
             </div>
           </div>
           <div className="mt-3">
+            <label className={labelCls}>Pupil type</label>
+            <select className={inputCls} value={studentType} onChange={(e) => { setStudentType(e.target.value as "day" | "boarding"); setFeeConfirmed(false); }}>
+              <option value="day">Day pupil</option>
+              <option value="boarding">Boarding pupil</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400">
+              The setup fee charged follows this choice - day pupils pay the day setup fee, boarding pupils pay the boarding setup fee.
+            </p>
+          </div>
+          <div className="mt-3">
             <label className={labelCls}>Previous school</label>
             <input className={inputCls} value={prevSchool} onChange={(e) => setPrevSchool(e.target.value)} placeholder="School the child attended before, if any" />
           </div>
+          <div className="mt-3">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={isTransfer} onChange={(e) => setIsTransfer(e.target.checked)} />
+              This child is transferring in from another school
+            </label>
+          </div>
+          {isTransfer && (
+            <div className="mt-3 space-y-3">
+              <div>
+                <label className={labelCls}>Reason for transfer</label>
+                <input className={inputCls} value={transferReason} onChange={(e) => setTransferReason(e.target.value)} placeholder="e.g. Family moved to this area" />
+              </div>
+              <div>
+                <label className={labelCls}>Previous records / notes</label>
+                <textarea className={inputCls} rows={3} value={transferNotes} onChange={(e) => setTransferNotes(e.target.value)} placeholder="Anything from the previous school the new school should know - last class, results, behaviour notes" />
+              </div>
+            </div>
+          )}
         </Card>
 
         <Card>
@@ -319,12 +370,17 @@ export default function AdmissionsApply({ slug }: { slug: string }) {
         </Card>
 
         <Card>
-          <h2 className="mb-1 font-semibold">Admission form fee</h2>
+          <h2 className="mb-1 font-semibold">Admission fee</h2>
           {feeOn ? (
             <div>
               <p className="mb-3 text-sm text-slate-500">
-                This school charges an admission form fee of{" "}
-                <strong>₦{Number(feeAmount).toLocaleString()}</strong>. Pay it
+                {formFee > 0 && (
+                  <>Admission form fee: <strong>₦{Number(formFee).toLocaleString()}</strong>. </>
+                )}
+                {setupFee > 0 && (
+                  <>Setup fee ({studentType === "boarding" ? "boarding" : "day"} pupil): <strong>₦{Number(setupFee).toLocaleString()}</strong>. </>
+                )}
+                Total to pay: <strong>₦{Number(feeAmount).toLocaleString()}</strong>. Pay it
                 here with the test checkout before you submit -{" "}
                 <strong>Test checkout - no real money moves.</strong> A test
                 payment reference (ADM-PAY-…) is issued when you submit.
@@ -354,7 +410,7 @@ export default function AdmissionsApply({ slug }: { slug: string }) {
             </div>
           ) : (
             <p className="text-sm text-slate-500">
-              Applying to {school.name} is free - there is no admission form fee.
+              Applying to {school.name} is free - there is no admission form fee and no setup fee set for a {studentType === "boarding" ? "boarding" : "day"} pupil.
             </p>
           )}
         </Card>
