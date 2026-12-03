@@ -9,6 +9,13 @@ import { schoolPath, slugify, slugProblem } from "@/lib/slug";
 import type { School, SchoolInvite } from "@/lib/types";
 import { schoolCounts } from "@/lib/mother-board";
 import { SchoolLogo } from "@/components/school-logo";
+import { AiAvatarImage, AiAvatarPicker } from "@/components/ai-avatar";
+import { DEFAULT_AI_AVATAR } from "@/lib/ai-avatar";
+import { PrimaryColorField } from "@/components/primary-color-picker";
+import {
+  DEFAULT_PRIMARY_COLOR,
+  normalizeHexColor,
+} from "@/lib/branding";
 import PasswordInput from "@/components/password-input";
 import { btnCls, Card, inputCls, labelCls } from "@/components/ui";
 
@@ -26,6 +33,9 @@ export default function MotherBoardSchools() {
   const [plan, setPlan] = useState("Basic");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
+  const [aiAvatar, setAiAvatar] = useState(DEFAULT_AI_AVATAR);
+  const [customColor, setCustomColor] = useState(false);
+  const [primaryHex, setPrimaryHex] = useState(DEFAULT_PRIMARY_COLOR);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [inviteUrl, setInviteUrl] = useState("");
@@ -92,6 +102,12 @@ export default function MotherBoardSchools() {
       setBusy(false);
       return;
     }
+    const pickedColor = customColor ? normalizeHexColor(primaryHex) : null;
+    if (customColor && !pickedColor) {
+      setMsg("Pick a valid primary colour, e.g. #1D4ED8 - or leave the custom colour off.");
+      setBusy(false);
+      return;
+    }
     const { data, error } = await supabase
       .from("schools")
       .insert({
@@ -101,6 +117,9 @@ export default function MotherBoardSchools() {
         phone: phone.trim() || null,
         plan,
         status: "Trial",
+        ai_avatar: aiAvatar,
+        primary_color: pickedColor,
+        primary_color_source: pickedColor ? "manual" : null,
       })
       .select("*")
       .single();
@@ -170,7 +189,7 @@ export default function MotherBoardSchools() {
       }
     }
     setMsg(note);
-    setName(""); setSlug(""); setSlugTouched(false); setEmail(""); setPhone(""); setAdminEmail(""); setAdminPassword("");
+    setName(""); setSlug(""); setSlugTouched(false); setEmail(""); setPhone(""); setAdminEmail(""); setAdminPassword(""); setAiAvatar(DEFAULT_AI_AVATAR); setCustomColor(false); setPrimaryHex(DEFAULT_PRIMARY_COLOR);
     setBusy(false);
     load();
   };
@@ -283,6 +302,33 @@ export default function MotherBoardSchools() {
                 invite link instead.
               </p>
             </div>
+            <div>
+              <label className={labelCls}>Primary colour</label>
+              <label className="mb-2 flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={customColor}
+                  onChange={(e) => setCustomColor(e.target.checked)}
+                />
+                Set a custom primary colour
+              </label>
+              {customColor && <PrimaryColorField hex={primaryHex} onHexChange={setPrimaryHex} />}
+              <p className="mt-1 text-xs text-slate-400">
+                Leave this off and the portal uses Royal Blue, or the colour
+                read from the school logo once it is uploaded. Set it to
+                match the school logo yourself - only you can set it here,
+                the school admin cannot.
+              </p>
+            </div>
+            <div>
+              <label className={labelCls}>AI avatar - the icon users see on the AI assistant</label>
+              <AiAvatarPicker value={aiAvatar} onChange={setAiAvatar} />
+              <p className="mt-1 text-xs text-slate-400">
+                Each school gets its own avatar, so every client feels
+                unique. Only you can pick or change it, here on the
+                Mother Board - the school admin cannot.
+              </p>
+            </div>
             <button className={btnCls} disabled={busy}>Create school</button>
           </form>
           <p className="mt-3 text-xs text-slate-400">
@@ -304,6 +350,7 @@ export default function MotherBoardSchools() {
                     <div className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-2">
                         <SchoolLogo name={s.name} logoUrl={s.logo_url} size={32} />
+                        <AiAvatarImage value={s.ai_avatar} size={32} />
                         <span>
                           <strong>{s.name}</strong>{" "}
                           <span className="text-xs text-slate-500">{s.plan} · {s.status}</span>
