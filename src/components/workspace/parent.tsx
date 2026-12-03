@@ -37,7 +37,7 @@ import {
   requestAiDraft,
 } from "@/lib/ai";
 import Questionnaires from "@/components/workspace/questionnaires";
-import { AiAvatar } from "@/components/ai-avatar";
+import { AiAvatar, AiTypingDots } from "@/components/ai-avatar";
 
 type Tab = "children" | "fees" | "messages" | "complaints" | "helper" | "summaries" | "questionnaire";
 
@@ -863,8 +863,9 @@ function ParentHelperSection({
     <div className="grid gap-4 md:grid-cols-2">
       <Card>
         <div className="mb-1 flex items-center gap-2">
-          <AiAvatar schoolId={schoolId} size={40} />
+          <AiAvatar schoolId={schoolId} size={40} className={busy ? "dsv-avatar-bob" : ""} />
           <h2 className="font-semibold">AI Parent Helper</h2>
+          {busy && <AiTypingDots />}
         </div>
         <p className="mb-3 text-sm text-slate-500">
           Plain-language progress, built from your child&apos;s real scores and attendance. {aiLive ? AI_LIVE_NOTE : "Demo only - no live AI is connected."}
