@@ -42,6 +42,9 @@ export default function Setup() {
   // Admission form fee (migration 0007).
   const [feeAmount, setFeeAmount] = useState("");
   const [feeRequired, setFeeRequired] = useState(false);
+  // Day / boarding setup fees (migration 0033): unset until set.
+  const [daySetupFee, setDaySetupFee] = useState("");
+  const [boardingSetupFee, setBoardingSetupFee] = useState("");
   // Portal colour (migration 0010): manual pick + hex input.
   const [pickedColor, setPickedColor] = useState(DEFAULT_PRIMARY_COLOR);
   const [pickedHex, setPickedHex] = useState(DEFAULT_PRIMARY_COLOR);
@@ -67,6 +70,8 @@ export default function Setup() {
       setLogoUrl(s.logo_url ?? null);
       setFeeAmount(s.admission_fee_amount != null ? String(s.admission_fee_amount) : "");
       setFeeRequired(!!s.admission_fee_required);
+      setDaySetupFee(s.day_setup_fee != null && Number(s.day_setup_fee) > 0 ? String(s.day_setup_fee) : "");
+      setBoardingSetupFee(s.boarding_setup_fee != null && Number(s.boarding_setup_fee) > 0 ? String(s.boarding_setup_fee) : "");
       const current = effectivePrimaryColor(s);
       setPickedColor(current);
       setPickedHex(current);
@@ -178,6 +183,31 @@ export default function Setup() {
         : feeRequired
           ? `Admission form fee set - ₦${amount.toLocaleString()} per application (test checkout).`
           : "Admission form fee switched off - applications are free.",
+    );
+    setBusy(false);
+    load();
+  };
+
+  // Day / boarding setup fees (migration 0033): charged at
+  // registration / admission, by pupil type. Blank = no fee set.
+  const saveSetupFees = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!school) return;
+    const day = daySetupFee.trim() === "" ? 0 : Number(daySetupFee);
+    const boarding = boardingSetupFee.trim() === "" ? 0 : Number(boardingSetupFee);
+    if (!Number.isFinite(day) || day < 0 || !Number.isFinite(boarding) || boarding < 0) {
+      setMsg("Enter a setup fee of ₦0 or more, or leave it blank for no fee.");
+      return;
+    }
+    setBusy(true);
+    const { error } = await supabase
+      .from("schools")
+      .update({ day_setup_fee: day, boarding_setup_fee: boarding })
+      .eq("id", school.id);
+    setMsg(
+      error
+        ? `Could not save the setup fees: ${error.message}`
+        : "Setup fees saved - day pupils and boarding pupils are charged their own fee at registration.",
     );
     setBusy(false);
     load();
@@ -475,6 +505,37 @@ export default function Setup() {
                   Charge an admission form fee
                 </label>
                 <button className={btnCls} disabled={busy || readOnly}>Save fee setting</button>
+              </form>
+            </div>
+          ) : (
+            <p className="text-sm text-slate-500">Save the school profile first.</p>
+          )}
+        </Card>
+        <Card>
+          <h2 className="mb-3 font-semibold">Day and boarding setup fees</h2>
+          <p className="mb-3 text-sm text-slate-500">
+            What a new pupil pays at registration, by pupil type - a day
+            pupil pays the day fee, a boarding pupil pays the boarding
+            fee. Leave a fee blank for no fee. Both start unset.
+          </p>
+          {school ? (
+            <div>
+              <p className="mb-3 rounded-lg bg-mist px-3 py-2 text-sm">
+                Current setting:{" "}
+                <strong>
+                  Day - {Number(school.day_setup_fee ?? 0) > 0 ? `₦${Number(school.day_setup_fee).toLocaleString()}` : "no fee set"} · Boarding - {Number(school.boarding_setup_fee ?? 0) > 0 ? `₦${Number(school.boarding_setup_fee).toLocaleString()}` : "no fee set"}
+                </strong>
+              </p>
+              <form onSubmit={saveSetupFees} className="space-y-3">
+                <div>
+                  <label className={labelCls}>Day pupil setup fee (₦)</label>
+                  <input className={inputCls} value={daySetupFee} inputMode="numeric" onChange={(e) => setDaySetupFee(e.target.value)} placeholder="e.g. 10000" disabled={readOnly} />
+                </div>
+                <div>
+                  <label className={labelCls}>Boarding pupil setup fee (₦)</label>
+                  <input className={inputCls} value={boardingSetupFee} inputMode="numeric" onChange={(e) => setBoardingSetupFee(e.target.value)} placeholder="e.g. 25000" disabled={readOnly} />
+                </div>
+                <button className={btnCls} disabled={busy || readOnly}>Save setup fees</button>
               </form>
             </div>
           ) : (
