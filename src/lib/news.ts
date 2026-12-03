@@ -7,6 +7,7 @@
 
 import { supabase } from "@/lib/supabase";
 import { LOGO_BUCKET, LOGO_ACCEPT_ATTR, validateLogoFile } from "@/lib/logo";
+import { notifyParentsDigestAware } from "@/lib/weekly-digest";
 
 export type NewsAudience = "everybody" | "parents_of_classes" | "teachers_only";
 
@@ -199,18 +200,43 @@ export async function createNews(input: CreateNewsInput): Promise<{
       recipientIds = ((profiles as { id: string }[] | null) ?? []).map((p) => p.id);
     }
     if (recipientIds.length > 0) {
-      // Write via the notify_recipients RPC (migration 0027):
-      // direct notification inserts are admin-only under RLS.
-      const { data: nCount, error: nErr } = await supabase.rpc("notify_recipients", {
-        p_school_id: input.schoolId,
-        p_recipient_ids: recipientIds,
-        p_kind: "news",
-        p_title: `New school news: ${title}`,
-        p_body: body.slice(0, 120),
-        p_link: "/news",
-      });
-      if (nErr) notifyError = nErr.message;
-      else notified = typeof nCount === "number" ? nCount : recipientIds.length;
+      // Parents go through the weekly digest (migration 0039):
+      // queued for the weekly summary when it is on, notified
+      // straight away when it is off. Everyone else is notified
+      // straight away, as before.
+      const { data: parentProfiles } = await supabase
+        .from("profiles")
+        .select("id")
+        .in("id", recipientIds)
+        .eq("role", "parent");
+      const parentIds = ((parentProfiles as { id: string }[] | null) ?? []).map((p) => p.id);
+      const otherIds = recipientIds.filter((id) => !parentIds.includes(id));
+      if (otherIds.length > 0) {
+        // Write via the notify_recipients RPC (migration 0027):
+        // direct notification inserts are admin-only under RLS.
+        const { data: nCount, error: nErr } = await supabase.rpc("notify_recipients", {
+          p_school_id: input.schoolId,
+          p_recipient_ids: otherIds,
+          p_kind: "news",
+          p_title: `New school news: ${title}`,
+          p_body: body.slice(0, 120),
+          p_link: "/news",
+        });
+        if (nErr) notifyError = nErr.message;
+        else notified += typeof nCount === "number" ? nCount : otherIds.length;
+      }
+      if (parentIds.length > 0) {
+        const res = await notifyParentsDigestAware({
+          schoolId: input.schoolId,
+          parentProfileIds: parentIds,
+          kind: "news",
+          title: `New school news: ${title}`,
+          body: body.slice(0, 120),
+          link: "/news",
+        });
+        if (res.error) notifyError = res.error;
+        notified += res.notified + res.queued;
+      }
     }
   } catch (e) {
     notifyError = e instanceof Error ? e.message : "unknown error";
