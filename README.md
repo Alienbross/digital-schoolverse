@@ -239,3 +239,5 @@ Without env vars the app still builds and runs, but shows a
 <!-- trigger: plan split 0032 deployed -->
 
 <!-- trigger: migration 0040 RLS fixes -->
+
+<!-- trigger: light UI polish (CSS-only animations) -->
