@@ -62,6 +62,18 @@ export function AiAvatar({
   return <AiAvatarImage value={value} size={size} className={className} />;
 }
 
+/** Three typing dots, shown next to the avatar while the AI is
+ *  answering. Pure CSS animation (see globals.css). */
+export function AiTypingDots() {
+  return (
+    <span className="dsv-typing" aria-label="AI is answering">
+      <span />
+      <span />
+      <span />
+    </span>
+  );
+}
+
 /** The six-option picker, Mother Board only. The school admin never
  *  sees this - it is only rendered on Mother Board pages. */
 export function AiAvatarPicker({
