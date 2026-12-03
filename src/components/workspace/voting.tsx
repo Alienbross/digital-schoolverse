@@ -230,7 +230,7 @@ export default function VotingSection({
                 </span>
               </div>
               <div className="mt-1 h-2 overflow-hidden rounded bg-mist">
-                <div className="h-full bg-royal" style={{ width: `${pct}%` }} />
+                <div className="dsv-bar h-full bg-royal" style={{ width: `${pct}%` }} />
               </div>
             </li>
           );
