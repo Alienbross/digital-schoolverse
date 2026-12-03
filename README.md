@@ -241,3 +241,5 @@ Without env vars the app still builds and runs, but shows a
 <!-- trigger: migration 0040 RLS fixes -->
 
 <!-- trigger: light UI polish (CSS-only animations) -->
+
+<!-- Trigger redeploy: notifications panel fix -->
