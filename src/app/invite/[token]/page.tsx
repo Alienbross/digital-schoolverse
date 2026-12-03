@@ -42,6 +42,11 @@ export default function AcceptInvite({ schoolSlug }: { schoolSlug?: string }) {
   // school creation): sign-up would fail as "already registered", so
   // show the sign-in view instead of a dead end.
   const [loginReady, setLoginReady] = useState(false);
+  // An invite already accepted (e.g. an earlier sign-in finished the
+  // invite but left no profile): what the signed-in user still needs.
+  const [recovery, setRecovery] = useState<
+    "checking" | "no-profile" | "has-profile" | "signed-out"
+  >("checking");
 
   useEffect(() => {
     if (!token) return;
@@ -50,6 +55,15 @@ export default function AcceptInvite({ schoolSlug }: { schoolSlug?: string }) {
       if (error || !inv) {
         setFetchState("error");
         setMsg(error ?? "Invite not found.");
+        return;
+      }
+      if (inv.status === "Accepted") {
+        // Already accepted: not a dead end. If the account was left
+        // half set up (no profile), signing in - or the button below -
+        // finishes it through the same RPC the sign-in page uses.
+        setInvite(inv);
+        setFetchState("accepted");
+        setBranding(await fetchSchoolBranding(inv.school_id));
         return;
       }
       if (inv.status !== "Pending") {
@@ -83,6 +97,25 @@ export default function AcceptInvite({ schoolSlug }: { schoolSlug?: string }) {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authLoading, user, invite]);
+
+  // Already-accepted invite: work out what the signed-in user needs.
+  useEffect(() => {
+    if (fetchState !== "accepted" || !invite || done) return;
+    if (authLoading) return;
+    if (!user || (user.email ?? "").toLowerCase() !== invite.email.toLowerCase()) {
+      setRecovery("signed-out");
+      return;
+    }
+    (async () => {
+      const { data } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("id", user.id)
+        .maybeSingle();
+      setRecovery(data ? "has-profile" : "no-profile");
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchState, invite, authLoading, user, done]);
 
   const accept = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,6 +175,21 @@ export default function AcceptInvite({ schoolSlug }: { schoolSlug?: string }) {
     setBusy(false);
   };
 
+  // Finish setting up an already-accepted invite that left no profile.
+  const finishSetup = async () => {
+    setBusy(true);
+    setMsg("");
+    const res = await completeInvite(token);
+    if (!res.ok) {
+      setMsg(res.error ?? "Could not finish setting up your account.");
+      setBusy(false);
+      return;
+    }
+    setDone(true);
+    setMsg("Your account is ready - welcome to Digital SchoolVerse.");
+    setBusy(false);
+  };
+
   if (fetchState === "loading") {
     return <p className="text-sm text-slate-500">Checking your invite…</p>;
   }
@@ -166,6 +214,74 @@ export default function AcceptInvite({ schoolSlug }: { schoolSlug?: string }) {
         >
           Go to your portal →
         </button>
+      </div>
+    );
+  }
+
+  if (fetchState === "accepted" && invite) {
+    return (
+      <div>
+        <PageHeader title="Invite already accepted" sub="This invite was already accepted." />
+        {branding && (
+          <div className="mb-4 flex items-center gap-3">
+            <SchoolLogo name={branding.name} logoUrl={branding.logo_url} size={56} />
+            <div>
+              <p className="font-bold text-ink">{branding.name}</p>
+              {branding.motto && <p className="text-sm italic text-slate-500">{branding.motto}</p>}
+            </div>
+          </div>
+        )}
+        {msg && <p className="mb-4 text-sm font-medium text-royal">{msg}</p>}
+        <div className="max-w-md">
+          <Card>
+            {recovery === "checking" && (
+              <p className="text-sm text-slate-500">Checking your account…</p>
+            )}
+            {recovery === "no-profile" && (
+              <>
+                <h2 className="mb-2 font-semibold">Finish setting up my account</h2>
+                <p className="text-sm text-slate-500">
+                  This invite was accepted, but your account was not finished
+                  setting up. Tap below to finish it - no new invite needed.
+                </p>
+                <button className={`${btnCls} mt-4`} onClick={finishSetup} disabled={busy}>
+                  Finish setting up my account
+                </button>
+              </>
+            )}
+            {recovery === "has-profile" && (
+              <>
+                <h2 className="mb-2 font-semibold">Your login is ready</h2>
+                <p className="text-sm text-slate-500">
+                  This invite was already accepted and your account is set
+                  up. Go to your portal.
+                </p>
+                <button
+                  className={`${btnCls} mt-4`}
+                  onClick={() => router.replace(schoolSlug ? `/${schoolSlug}` : "/")}
+                >
+                  Go to your portal →
+                </button>
+              </>
+            )}
+            {recovery === "signed-out" && (
+              <>
+                <h2 className="mb-2 font-semibold">Your login is ready</h2>
+                <p className="text-sm text-slate-500">
+                  This invite was already accepted. Sign in with {invite.email} -
+                  signing in finishes setting up your account if it was left
+                  half-done.
+                </p>
+                <button
+                  className={`${btnCls} mt-4`}
+                  onClick={() => router.replace(schoolSlug ? `/${schoolSlug}/login` : "/login")}
+                >
+                  Go to sign in →
+                </button>
+              </>
+            )}
+          </Card>
+        </div>
       </div>
     );
   }
