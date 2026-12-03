@@ -31,6 +31,7 @@ const SCHOOL_NAV = [
   { href: "/questionnaires", label: "Questionnaires" },
   { href: "/extra-lessons", label: "Extra Lessons" },
   { href: "/bus", label: "School Bus" },
+  { href: "/weekly-summaries", label: "Weekly Summaries" },
   { href: "/summaries", label: "Summaries" },
   { href: "/homework-reminders", label: "Homework Reminders" },
   { href: "/plan", label: "Plan & Roadmap" },
@@ -81,6 +82,7 @@ const PARENT_NAV = [
   { href: "/teacher-profiles", label: "Teacher Profiles" },
   { href: "/extra-lessons", label: "Extra Lessons" },
   { href: "/bus", label: "School Bus" },
+  { href: "/weekly-summaries", label: "Weekly Summaries" },
   { href: "/summaries", label: "Summaries" },
   { href: "/plan", label: "Plan & Roadmap" },
 ];
