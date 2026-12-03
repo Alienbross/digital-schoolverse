@@ -36,8 +36,9 @@ import {
   fetchAiLive,
   requestAiDraft,
 } from "@/lib/ai";
+import Questionnaires from "@/components/workspace/questionnaires";
 
-type Tab = "children" | "fees" | "messages" | "complaints" | "helper" | "summaries";
+type Tab = "children" | "fees" | "messages" | "complaints" | "helper" | "summaries" | "questionnaire";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "children", label: "My Children" },
@@ -46,6 +47,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "complaints", label: "Complaints & Queries" },
   { id: "helper", label: "AI Parent Helper" },
   { id: "summaries", label: "Weekly Summaries" },
+  { id: "questionnaire", label: "Questionnaire & Suggestions" },
 ];
 
 type ChildData = {
@@ -616,6 +618,24 @@ export default function ParentWorkspace() {
           <LockedNotice what="AI Parent Helper" />
         ) : (
           me && <ParentHelperSection schoolId={schoolId ?? ""} children={children} term={term} />
+        ))}
+
+      {tab === "questionnaire" &&
+        (isPending ? (
+          <LockedNotice what="Questionnaire & Suggestions" />
+        ) : (
+          me && (
+            <Questionnaires
+              schoolId={schoolId ?? ""}
+              parentId={me.id}
+              parentName={`${me.first_name} ${me.last_name}`}
+              childOptions={children.map((c) => ({
+                id: c.student.id,
+                label: `${c.student.first_name} ${c.student.last_name} · ${c.className}`,
+              }))}
+              mode="parent"
+            />
+          )
         ))}
 
       {tab === "summaries" &&
