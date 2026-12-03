@@ -192,6 +192,13 @@ export default function Admissions() {
         admission_no: admissionNo,
         first_name: app.child_first_name,
         last_name: app.child_last_name,
+        // Day / boarding + transfer (migrations 0033 / 0034): copied
+        // from the application so the pupil record carries them.
+        student_type: app.student_type ?? "day",
+        is_transfer: !!app.is_transfer,
+        transfer_previous_school: app.previous_school ?? null,
+        transfer_reason: app.transfer_reason ?? null,
+        transfer_notes: app.transfer_notes ?? null,
       })
       .select("*")
       .single();
@@ -395,6 +402,16 @@ export default function Admissions() {
                     </p>
                     {selected.previous_school && (
                       <p className="text-sm text-slate-500">Previous school: {selected.previous_school}</p>
+                    )}
+                    <p className="text-sm text-slate-500">
+                      Pupil type: {selected.student_type === "boarding" ? "Boarding" : "Day"}
+                      {selected.is_transfer ? " · Transfer from another school" : ""}
+                    </p>
+                    {selected.is_transfer && selected.transfer_reason && (
+                      <p className="text-sm text-slate-500">Transfer reason: {selected.transfer_reason}</p>
+                    )}
+                    {selected.is_transfer && selected.transfer_notes && (
+                      <p className="mt-1 text-sm text-slate-600">Previous records / notes: {selected.transfer_notes}</p>
                     )}
                     {selected.notes && (
                       <p className="mt-1 text-sm text-slate-600">Notes: {selected.notes}</p>
