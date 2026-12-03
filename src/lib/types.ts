@@ -25,6 +25,11 @@ export type School = {
   // switched on without taking a whole tier. False = not switched on.
   feature_games?: boolean | null;
   feature_ai?: boolean | null;
+  // AI avatar (migration 0043): the small icon users see on the AI
+  // assistant. One of robot, owl, spark, book, bulb, pencil.
+  // Picked by the platform owner on the Mother Board; the school
+  // admin cannot change it. Default 'robot'.
+  ai_avatar?: string | null;
   // Weekly digest for parents (migration 0039): when on, non-urgent
   // parent notifications wait for the weekly summary.
   weekly_digest_enabled?: boolean | null;
