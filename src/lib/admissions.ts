@@ -86,6 +86,13 @@ export type AdmissionSubmitInput = {
   feeAmount: number | null;
   feeReference: string | null;
   feeChannel: string | null;
+  // Day / boarding (migration 0033) + the setup fee for that type.
+  studentType?: string;
+  setupFeeAmount?: number | null;
+  // Incoming transfer (migration 0034).
+  isTransfer?: boolean;
+  transferReason?: string;
+  transferNotes?: string;
 };
 
 /** Submit the application through the public RPC. Returns the
@@ -116,6 +123,11 @@ export async function submitAdmissionApplication(
     p_fee_amount: input.feeAmount,
     p_fee_reference: input.feeReference,
     p_fee_channel: input.feeChannel,
+    p_student_type: input.studentType ?? "day",
+    p_setup_fee_amount: input.setupFeeAmount ?? null,
+    p_is_transfer: input.isTransfer ?? false,
+    p_transfer_reason: input.transferReason ?? null,
+    p_transfer_notes: input.transferNotes ?? null,
   });
   if (error) return { ok: false, error: error.message };
   const row = (data ?? {}) as {
