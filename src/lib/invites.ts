@@ -152,96 +152,50 @@ export async function createInvite(input: {
   return { invite: data as SchoolInvite, error: null };
 }
 
-/** Find a still-pending invite for an email (optionally for one
- *  school). Used after sign-in: an invitee whose login was created
- *  at school creation never opened the invite link, so there is no
- *  token saved in the browser - the invite is found by email instead.
- *  RLS allows a signed-in user to read invites sent to their own
- *  email, so this works for the invitee themselves. */
-export async function findPendingInviteForEmail(email: string, schoolId?: string | null) {
-  let query = supabase
-    .from("invites")
-    .select("token, school_id")
-    .eq("email", email.trim().toLowerCase())
-    .eq("status", "Pending")
-    .gt("expires_at", new Date().toISOString())
-    .order("created_at", { ascending: false })
-    .limit(1);
-  if (schoolId) query = query.eq("school_id", schoolId);
-  const { data, error } = await query.maybeSingle();
-  if (error) return { token: null as string | null, error: error.message };
-  return {
-    token: (data as { token: string } | null)?.token ?? null,
-    error: null,
-  };
-}
-
 /** Complete a pending invite by the invitee's email - the sign-in
- *  path for logins created at school creation. Returns ok=true when
- *  there was nothing to complete as well as when it completed. */
+ *  path for logins created at school creation. Runs through the
+ *  `complete_invite_for_email` RPC (migration 0042), which also
+ *  recovers an invite that was accepted but left without a profile.
+ *  Returns ok=true when there was nothing to complete as well as
+ *  when it completed. */
 export async function completePendingInviteForEmail(
   email: string,
   schoolId?: string | null,
 ): Promise<{ ok: boolean; error: string | null }> {
-  const found = await findPendingInviteForEmail(email, schoolId);
-  if (found.error) return { ok: false, error: found.error };
-  if (!found.token) return { ok: true, error: null };
-  return completeInvite(found.token);
+  const { data, error } = await supabase.rpc("complete_invite_for_email", {
+    p_email: email.trim().toLowerCase(),
+    p_school_id: schoolId ?? null,
+  });
+  if (error) return { ok: false, error: error.message };
+  const res = data as { ok: boolean; error: string | null } | null;
+  if (!res) return { ok: false, error: "Could not finish your invite." };
+  if (!res.ok) return { ok: false, error: res.error ?? "Could not finish your invite." };
+  return { ok: true, error: null };
 }
 
 /** Finish an invite for the currently signed-in user: create their
  *  profile row from the invite and mark the invite Accepted.
- *  Returns ok=false with a plain message when anything is missing. */
+ *  Runs through the `complete_invite` RPC (migration 0042) instead
+ *  of a client-side insert into profiles - the client insert had to
+ *  pass the "profiles insert own via invite" policy and failed with
+ *  an RLS error on first sign-in (2026-12-03). The RPC does the
+ *  profile insert and the accept in one transaction, so a failed
+ *  profile can never leave an accepted invite behind, and an invite
+ *  already accepted without a profile is finished instead of
+ *  erroring. Returns ok=false with a plain message when anything is
+ *  missing. */
 export async function completeInvite(token: string) {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "You are not signed in yet." };
-
-  const { invite, error: fetchError } = await fetchInvite(token);
-  if (fetchError) return { ok: false, error: fetchError };
-  if (!invite) return { ok: false, error: "Invite not found." };
-  if (invite.status !== "Pending")
-    return { ok: false, error: `This invite is ${invite.status.toLowerCase()}.` };
-  if (new Date(invite.expires_at).getTime() < Date.now())
-    return { ok: false, error: "This invite has expired." };
-  if (invite.email.toLowerCase() !== (user.email ?? "").toLowerCase())
-    return {
-      ok: false,
-      error: `This invite was sent to ${invite.email}. Sign in with that email.`,
-    };
-
-  const { data: existing } = await supabase
-    .from("profiles")
-    .select("id")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (!existing) {
-    const { error: profileError } = await supabase.from("profiles").insert({
-      id: user.id,
-      email: user.email,
-      display_name: (user.email ?? "").split("@")[0] || null,
-      role: invite.role,
-      school_id: invite.school_id,
-      teacher_id: invite.teacher_id,
-      student_id: invite.student_id,
-      parent_id: invite.parent_id,
-    });
-    if (profileError)
-      return { ok: false, error: `Could not create your profile: ${profileError.message}` };
-  }
-
-  const { error: updateError } = await supabase
-    .from("invites")
-    .update({ status: "Accepted", accepted_at: new Date().toISOString(), accepted_by: user.id })
-    .eq("id", invite.id);
-  if (updateError)
-    return { ok: false, error: `Could not mark the invite accepted: ${updateError.message}` };
-
+  const { data, error } = await supabase.rpc("complete_invite", {
+    p_token: token,
+  });
+  if (error) return { ok: false, error: error.message };
+  const res = data as { ok: boolean; error: string | null } | null;
+  if (!res) return { ok: false, error: "Could not finish your invite." };
+  if (!res.ok) return { ok: false, error: res.error ?? "Could not finish your invite." };
   try {
     localStorage.removeItem(PENDING_INVITE_KEY);
   } catch {
     /* ignore */
   }
-  return { ok: true, error: null, invite };
+  return { ok: true, error: null };
 }
