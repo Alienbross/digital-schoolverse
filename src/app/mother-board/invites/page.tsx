@@ -134,9 +134,13 @@ export default function MotherBoardInvites() {
             </button>
           </form>
           <p className="mt-3 text-xs text-slate-400">
-            Invites last 7 days. The person opens the link, sets a password,
-            and logs in. Only the platform owner can invite a school admin;
-            school admins invite their own teachers, students and parents.
+            Invites last 7 days. The person opens the link - if their login
+            was already created, they sign in with the password set for
+            them; otherwise they set a password on the link and log in.
+            No invite email is sent until live email is connected - share
+            the link (and password, if one was set) yourself. Only the
+            platform owner can invite a school admin; school admins
+            invite their own teachers, students and parents.
           </p>
         </Card>
 
@@ -164,6 +168,22 @@ export default function MotherBoardInvites() {
                       </>
                     )}
                   </div>
+                  {inv.status === "Pending" && (
+                    <div className="mt-1 text-xs">
+                      <span className="break-all font-mono text-royal">
+                        {inviteLink(inv.token, schools.find((s) => s.id === inv.school_id)?.slug ?? null)}
+                      </span>{" "}
+                      <button
+                        className="font-semibold text-royal"
+                        onClick={() => navigator.clipboard?.writeText(inviteLink(inv.token, schools.find((s) => s.id === inv.school_id)?.slug ?? null))}
+                      >
+                        Copy link
+                      </button>
+                      {inv.auth_created && (
+                        <span className="text-slate-500"> · Login ready - the admin signs in with the password set at creation.</span>
+                      )}
+                    </div>
+                  )}
                 </li>
               ))}
               {invites.length === 0 && <li className="text-slate-400">No invites yet.</li>}
