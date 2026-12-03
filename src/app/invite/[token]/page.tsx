@@ -38,6 +38,10 @@ export default function AcceptInvite({ schoolSlug }: { schoolSlug?: string }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [done, setDone] = useState(false);
+  // The login was already created (e.g. the owner set the password at
+  // school creation): sign-up would fail as "already registered", so
+  // show the sign-in view instead of a dead end.
+  const [loginReady, setLoginReady] = useState(false);
 
   useEffect(() => {
     if (!token) return;
@@ -101,7 +105,14 @@ export default function AcceptInvite({ schoolSlug }: { schoolSlug?: string }) {
       },
     });
     if (error) {
-      setMsg(`Could not create your account: ${error.message}`);
+      if (/already registered/i.test(error.message)) {
+        setLoginReady(true);
+        setMsg(
+          "Your login already exists - sign in with the password the platform owner set for you.",
+        );
+      } else {
+        setMsg(`Could not create your account: ${error.message}`);
+      }
       setBusy(false);
       return;
     }
@@ -163,7 +174,11 @@ export default function AcceptInvite({ schoolSlug }: { schoolSlug?: string }) {
     <div>
       <PageHeader
         title={`Join ${invite.school_name}`}
-        sub={`You were invited as ${invite.role.replace("_", " ")} - ${invite.email}. Set a password to create your login.`}
+        sub={
+          invite.auth_created || loginReady
+            ? `You were invited as ${invite.role.replace("_", " ")} - ${invite.email}. Your login is ready - sign in with the password set for you.`
+            : `You were invited as ${invite.role.replace("_", " ")} - ${invite.email}. Set a password to create your login.`
+        }
       />
       {branding && (
         <div className="mb-4 flex items-center gap-3">
@@ -175,6 +190,28 @@ export default function AcceptInvite({ schoolSlug }: { schoolSlug?: string }) {
         </div>
       )}
       {msg && <p className="mb-4 text-sm font-medium text-royal">{msg}</p>}
+      {invite.auth_created || loginReady ? (
+        <div className="max-w-md">
+          <Card>
+            <h2 className="mb-2 font-semibold">Your login is ready</h2>
+            <p className="text-sm text-slate-500">
+              Your login was already created for you. Sign in with this
+              email ({invite.email}) and the password the platform owner
+              set for you.
+            </p>
+            <button
+              className={`${btnCls} mt-4`}
+              onClick={() => router.replace(schoolSlug ? `/${schoolSlug}/login` : "/login")}
+            >
+              Go to sign in →
+            </button>
+            <p className="mt-3 text-xs text-slate-400">
+              Do not know the password? Ask the platform owner for it, or
+              use “Forgot password?” on the sign-in page to set a new one.
+            </p>
+          </Card>
+        </div>
+      ) : (
       <div className="max-w-md">
         <Card>
           <form onSubmit={accept} className="space-y-3">
@@ -205,6 +242,7 @@ export default function AcceptInvite({ schoolSlug }: { schoolSlug?: string }) {
           </form>
         </Card>
       </div>
+      )}
     </div>
   );
 }
