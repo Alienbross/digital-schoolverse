@@ -57,6 +57,8 @@ export default function RegisterForm({
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [classId, setClassId] = useState("");
+  // Day / boarding (migration 0033): new-pupil manual path only.
+  const [studentType, setStudentType] = useState<"day" | "boarding">("day");
   const [pupils, setPupils] = useState<(PupilInput & { label: string })[]>([]);
   const [pupilMode, setPupilMode] = useState<"admission" | "name">("admission");
   const [admissionNo, setAdmissionNo] = useState("");
@@ -317,6 +319,7 @@ export default function RegisterForm({
       phone: phone.trim(),
       classId: role === "student" && studentMode === "manual" ? classId : null,
       studentId: role === "student" && matchedPupil ? matchedPupil.id : null,
+      studentType: role === "student" && studentMode === "manual" ? studentType : null,
       classPicks,
       pupils:
         role === "parent"
@@ -671,6 +674,13 @@ export default function RegisterForm({
                         admin to approve them. If the school has a concern,
                         they will ask you to reach out to support.
                       </p>
+                      <div className="mt-3">
+                        <label className={labelCls}>Pupil type</label>
+                        <select className={inputCls} value={studentType} onChange={(e) => setStudentType(e.target.value as "day" | "boarding")}>
+                          <option value="day">Day pupil</option>
+                          <option value="boarding">Boarding pupil</option>
+                        </select>
+                      </div>
                     </div>
                   )}
                 </div>
