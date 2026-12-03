@@ -1,7 +1,51 @@
-import { supabase } from "@/lib/supabase";
+import { createClient } from "@supabase/supabase-js";
+import { supabase, supabaseAnonKey, supabaseUrl } from "@/lib/supabase";
 import { PENDING_INVITE_KEY } from "@/lib/auth";
 import { EMAIL_NOT_CONFIGURED, requestEmailSend } from "@/lib/email";
 import type { Role, SchoolInvite } from "@/lib/types";
+
+/** Create a Supabase Auth account for an invitee, without touching
+ *  the currently signed-in user's session. A throwaway client with
+ *  in-memory storage and no session persistence does the sign-up, so
+ *  the owner's session in the main client is never disturbed.
+ *  Relies on "Confirm email" being OFF in the project (as it is):
+ *  the account exists immediately and the invitee can sign in with
+ *  the password straight away - no confirmation email is involved.
+ *  Never throws; returns ok=false with a plain message on failure
+ *  (e.g. the email already has a login). */
+export async function createAuthUserForInvite(args: {
+  email: string;
+  password: string;
+}): Promise<{ ok: boolean; error: string | null }> {
+  try {
+    const memory: Record<string, string> = {};
+    const throwaway = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+        storage: {
+          getItem: (key: string) => memory[key] ?? null,
+          setItem: (key: string, value: string) => {
+            memory[key] = value;
+          },
+          removeItem: (key: string) => {
+            delete memory[key];
+          },
+        },
+      },
+    });
+    const { data, error } = await throwaway.auth.signUp({
+      email: args.email.trim().toLowerCase(),
+      password: args.password,
+    });
+    if (error) return { ok: false, error: error.message };
+    if (!data.user) return { ok: false, error: "Could not create the login." };
+    return { ok: true, error: null };
+  } catch {
+    return { ok: false, error: "Could not create the login." };
+  }
+}
 
 /** An invite link is just the site URL + the token. The Mother Board
  *  shows this link and the owner can still share it by hand
@@ -78,6 +122,10 @@ export async function createInvite(input: {
   teacherId?: string | null;
   studentId?: string | null;
   parentId?: string | null;
+  /** True when the auth account was already created (owner set the
+   *  invitee's first password) - the accept page then sends them to
+   *  sign in instead of asking for a password. */
+  authCreated?: boolean;
 }) {
   const token = newInviteToken();
   const expires = new Date(
@@ -96,11 +144,49 @@ export async function createInvite(input: {
       parent_id: input.parentId ?? null,
       created_by: input.createdBy,
       expires_at: expires,
+      auth_created: input.authCreated ?? false,
     })
     .select("*")
     .single();
   if (error) return { invite: null as SchoolInvite | null, error: error.message };
   return { invite: data as SchoolInvite, error: null };
+}
+
+/** Find a still-pending invite for an email (optionally for one
+ *  school). Used after sign-in: an invitee whose login was created
+ *  at school creation never opened the invite link, so there is no
+ *  token saved in the browser - the invite is found by email instead.
+ *  RLS allows a signed-in user to read invites sent to their own
+ *  email, so this works for the invitee themselves. */
+export async function findPendingInviteForEmail(email: string, schoolId?: string | null) {
+  let query = supabase
+    .from("invites")
+    .select("token, school_id")
+    .eq("email", email.trim().toLowerCase())
+    .eq("status", "Pending")
+    .gt("expires_at", new Date().toISOString())
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (schoolId) query = query.eq("school_id", schoolId);
+  const { data, error } = await query.maybeSingle();
+  if (error) return { token: null as string | null, error: error.message };
+  return {
+    token: (data as { token: string } | null)?.token ?? null,
+    error: null,
+  };
+}
+
+/** Complete a pending invite by the invitee's email - the sign-in
+ *  path for logins created at school creation. Returns ok=true when
+ *  there was nothing to complete as well as when it completed. */
+export async function completePendingInviteForEmail(
+  email: string,
+  schoolId?: string | null,
+): Promise<{ ok: boolean; error: string | null }> {
+  const found = await findPendingInviteForEmail(email, schoolId);
+  if (found.error) return { ok: false, error: found.error };
+  if (!found.token) return { ok: true, error: null };
+  return completeInvite(found.token);
 }
 
 /** Finish an invite for the currently signed-in user: create their
