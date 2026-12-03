@@ -79,6 +79,10 @@ export type SchoolInvite = {
   accepted_at: string | null;
   accepted_by: string | null;
   created_at: string;
+  /** True when the auth account was already created (owner set the
+   *  admin's first password at school creation) - the accept page
+   *  sends the person to sign in instead of asking for a password. */
+  auth_created: boolean;
 };
 
 export type Branch = {
