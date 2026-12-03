@@ -7,6 +7,7 @@ import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { useAuth, useCanManage } from "@/lib/auth";
 import { useWorkspaceBase } from "@/lib/slug";
 import { Card, ConfigBanner, PageHeader } from "@/components/ui";
+import { CountUp } from "@/components/count-up";
 import AbsenceNoticesLog from "@/components/workspace/absence-notices";
 import { TeacherTaskCounts } from "@/components/workspace/teacher-reminders";
 
@@ -140,7 +141,7 @@ export default function Overview() {
         {cards.map((c) => (
           <Link key={c.label} href={c.href}>
             <Card>
-              <p className="text-3xl font-bold text-royal">{c.value}</p>
+              <p className="text-3xl font-bold text-royal"><CountUp value={c.value} /></p>
               <p className="text-sm text-slate-500">{c.label}</p>
             </Card>
           </Link>
@@ -149,7 +150,7 @@ export default function Overview() {
       {canManage && (
         <Link href={`${base}/registration`}>
           <Card>
-            <p className="text-3xl font-bold text-amber-600">{pendingCount}</p>
+            <p className="text-3xl font-bold text-amber-600"><CountUp value={pendingCount} /></p>
             <p className="text-sm text-slate-500">
               Registrations waiting for approval{" "}
               <span className="font-semibold text-royal">Review →</span>
