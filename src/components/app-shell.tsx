@@ -30,6 +30,7 @@ const SCHOOL_NAV = [
   { href: "/records", label: "Records Centre" },
   { href: "/questionnaires", label: "Questionnaires" },
   { href: "/extra-lessons", label: "Extra Lessons" },
+  { href: "/bus", label: "School Bus" },
   { href: "/summaries", label: "Summaries" },
   { href: "/homework-reminders", label: "Homework Reminders" },
   { href: "/plan", label: "Plan & Roadmap" },
@@ -57,6 +58,7 @@ const TEACHER_NAV = [
   { href: "/teacher-profiles", label: "Teacher Profiles" },
   { href: "/sickbay", label: "Sickbay Alerts" },
   { href: "/extra-lessons", label: "Extra Lessons" },
+  { href: "/bus", label: "School Bus" },
   { href: "/summaries", label: "Summaries" },
   { href: "/homework-reminders", label: "Homework Reminders" },
   { href: "/plan", label: "Plan & Roadmap" },
@@ -78,6 +80,7 @@ const PARENT_NAV = [
   { href: "/news", label: "School News" },
   { href: "/teacher-profiles", label: "Teacher Profiles" },
   { href: "/extra-lessons", label: "Extra Lessons" },
+  { href: "/bus", label: "School Bus" },
   { href: "/summaries", label: "Summaries" },
   { href: "/plan", label: "Plan & Roadmap" },
 ];
