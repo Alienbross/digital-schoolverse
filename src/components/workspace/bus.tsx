@@ -75,12 +75,19 @@ export default function Bus({
     setStaff((st as BusStaffRow[] | null) ?? []);
     const { data: r } = await supabase.from("bus_riders").select("*").eq("school_id", schoolId).order("created_at");
     setRiders((r as BusRiderRow[] | null) ?? []);
-    const { data: t } = await supabase.from("teachers").select("id, first_name, last_name, role").eq("school_id", schoolId).order("last_name");
-    setTeachers((t as typeof teachers | null) ?? []);
-    const { data: s } = await supabase.from("students").select("id, first_name, last_name, admission_no, class_id").eq("school_id", schoolId).order("last_name");
-    setStudents((s as typeof students | null) ?? []);
-    const { data: c } = await supabase.from("classes").select("id, name").eq("school_id", schoolId);
-    setClasses((c as typeof classes | null) ?? []);
+    // Display names come from the school_people RPC (migration 0040):
+    // direct client reads of teachers / students / classes can be
+    // blocked by RLS and render as "Unknown staff" / "Unknown pupil"
+    // after reload, so names are resolved server-side for our school.
+    const { data: people } = await supabase.rpc("school_people", { p_school_id: schoolId });
+    const p = (people as {
+      teachers?: typeof teachers;
+      students?: typeof students;
+      classes?: typeof classes;
+    } | null) ?? {};
+    setTeachers(p.teachers ?? []);
+    setStudents(p.students ?? []);
+    setClasses(p.classes ?? []);
   };
 
   const loadMarks = async (trip: string) => {
