@@ -87,3 +87,131 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans);
 }
+
+/* Light UI polish (2026-12-03): CSS-only, transform and opacity
+ * only, no new dependencies and no extra requests, so page loading
+ * and response time are unchanged. Every animation is 150-300ms and
+ * subtle. Respects prefers-reduced-motion at the bottom. */
+
+/* Pages fade and slide in gently when they open. Applied via the
+ * .dsv-page-in wrapper in app-shell, keyed per route. */
+.dsv-page-in {
+  animation: dsv-page-in 200ms ease-out both;
+}
+
+@keyframes dsv-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Buttons press in slightly when tapped. */
+button {
+  transition: transform 150ms ease;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* AI avatar bobs gently while the AI is answering. */
+.dsv-avatar-bob {
+  animation: dsv-bob 2.4s ease-in-out infinite;
+}
+
+@keyframes dsv-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+/* Typing dots shown while the AI is answering. */
+.dsv-typing {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.dsv-typing span {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #38bdf8;
+  animation: dsv-dot 1s ease-in-out infinite;
+}
+
+.dsv-typing span:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.dsv-typing span:nth-child(3) {
+  animation-delay: 300ms;
+}
+
+@keyframes dsv-dot {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  50% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+/* Progress bars fill smoothly from zero when they appear. */
+.dsv-bar {
+  animation: dsv-bar-fill 300ms ease-out both;
+}
+
+@keyframes dsv-bar-fill {
+  from {
+    width: 0;
+  }
+}
+
+/* Soft shimmer for loading states, instead of a blank page. */
+.dsv-shimmer {
+  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+  background-size: 200% 100%;
+  animation: dsv-shimmer 1.4s ease-in-out infinite;
+}
+
+.dark .dsv-shimmer {
+  background: linear-gradient(90deg, #16263f 25%, #1e3a5f 50%, #16263f 75%);
+  background-size: 200% 100%;
+}
+
+@keyframes dsv-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* Users who ask for less motion get none of it. */
+@media (prefers-reduced-motion: reduce) {
+  .dsv-page-in,
+  .dsv-avatar-bob,
+  .dsv-bar,
+  .dsv-shimmer,
+  .dsv-typing span {
+    animation: none !important;
+  }
+
+  button {
+    transition: none !important;
+  }
+}
