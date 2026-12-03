@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { PENDING_INVITE_KEY, useAuth } from "@/lib/auth";
-import { completeInvite } from "@/lib/invites";
+import { completeInvite, completePendingInviteForEmail } from "@/lib/invites";
 import {
   PENDING_REGISTRATION_KEY,
   registerSelf,
@@ -72,6 +72,23 @@ export default function Login({ schoolSlug }: { schoolSlug?: string }) {
         if (token) {
           const res = await completeInvite(token);
           if (!res.ok) setMsg(res.error ?? "Could not finish your invite.");
+        }
+      } catch {
+        /* ignore */
+      }
+      // A login created at school creation never opened the invite
+      // link, so no token was saved: find the pending invite by the
+      // signed-in email instead, scoped to this school's path only,
+      // so an invite for another school is never finished here.
+      try {
+        const email = (user.email ?? "").toLowerCase();
+        if (email && schoolSlug) {
+          const bySlug = await fetchSchoolBySlug(schoolSlug);
+          const schoolId = bySlug?.id ?? null;
+          if (schoolId) {
+            const res = await completePendingInviteForEmail(email, schoolId);
+            if (!res.ok) setMsg(res.error ?? "Could not finish your invite.");
+          }
         }
       } catch {
         /* ignore */
@@ -144,6 +161,24 @@ export default function Login({ schoolSlug }: { schoolSlug?: string }) {
       if (token) {
         const res = await completeInvite(token);
         if (!res.ok) setMsg(res.error ?? "Could not finish your invite.");
+      }
+    } catch {
+      /* ignore */
+    }
+    // Same for a login created at school creation: no token was saved,
+    // so find the pending invite by this email instead - scoped to
+    // this school's path only.
+    try {
+      if (schoolSlug) {
+        const bySlug = await fetchSchoolBySlug(schoolSlug);
+        const schoolId = bySlug?.id ?? null;
+        if (schoolId) {
+          const res = await completePendingInviteForEmail(
+            email.trim().toLowerCase(),
+            schoolId,
+          );
+          if (!res.ok) setMsg(res.error ?? "Could not finish your invite.");
+        }
       }
     } catch {
       /* ignore */
