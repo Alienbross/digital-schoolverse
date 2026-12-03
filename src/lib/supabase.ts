@@ -11,6 +11,9 @@ const url =
 const anonKey =
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "placeholder-anon-key";
 
+export const supabaseUrl = url;
+export const supabaseAnonKey = anonKey;
+
 export const isSupabaseConfigured =
   Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL) &&
   Boolean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) &&
