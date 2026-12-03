@@ -116,7 +116,7 @@ create policy "bus trips staff insert" on public.bus_trips
     or (school_id = public.my_school_id()
         and exists (select 1 from public.bus_staff bs
                     join public.profiles p on p.teacher_id = bs.teacher_id
-                    where bs.school_id = school_id and p.id = auth.uid()))
+                    where bs.school_id = public.my_school_id() and p.id = auth.uid()))
   );
 
 -- ---------------------------------------------------------------- 4. marks
@@ -151,7 +151,7 @@ create policy "bus marks staff insert" on public.bus_marks
     or (school_id = public.my_school_id()
         and exists (select 1 from public.bus_staff bs
                     join public.profiles p on p.teacher_id = bs.teacher_id
-                    where bs.school_id = school_id and p.id = auth.uid()))
+                    where bs.school_id = public.my_school_id() and p.id = auth.uid()))
   );
 
 create policy "bus marks staff update" on public.bus_marks
@@ -162,7 +162,7 @@ create policy "bus marks staff update" on public.bus_marks
     or (school_id = public.my_school_id()
         and exists (select 1 from public.bus_staff bs
                     join public.profiles p on p.teacher_id = bs.teacher_id
-                    where bs.school_id = school_id and p.id = auth.uid()))
+                    where bs.school_id = public.my_school_id() and p.id = auth.uid()))
   )
   with check (
     public.is_platform_owner()
@@ -170,7 +170,7 @@ create policy "bus marks staff update" on public.bus_marks
     or (school_id = public.my_school_id()
         and exists (select 1 from public.bus_staff bs
                     join public.profiles p on p.teacher_id = bs.teacher_id
-                    where bs.school_id = school_id and p.id = auth.uid()))
+                    where bs.school_id = public.my_school_id() and p.id = auth.uid()))
   );
 
 -- ---------------------------------------------------------------- 5. reserve the route word
