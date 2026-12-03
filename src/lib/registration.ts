@@ -52,6 +52,9 @@ export type RegistrationInput = {
   dateOfBirth?: string | null;
   gender?: string | null;
   guardianContact?: string | null;
+  /** Day or boarding pupil (migration 0033): stored on the pupil
+   *  row on the manual path only. */
+  studentType?: string | null;
 };
 
 /** The existing teacher permission set (migration 0011): the
@@ -179,6 +182,7 @@ export async function registerSelf(
     p_date_of_birth: input.dateOfBirth ?? null,
     p_gender: input.gender ?? null,
     p_guardian_contact: input.guardianContact ?? null,
+    p_student_type: input.studentType ?? null,
   });
 }
 
