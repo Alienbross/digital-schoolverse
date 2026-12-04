@@ -44,10 +44,21 @@ export type School = {
 // ---------------------------------------------------------------- auth / Mother Board
 export type Role =
   | "platform_owner"
+  | "manager"
   | "school_admin"
   | "teacher"
   | "student"
   | "parent";
+
+// Manager-school assignment (migration 0047): one row per manager
+// per school. school_id NULL means "all schools" (current and
+// future). Only the platform owner creates or changes these rows.
+export type ManagerSchool = {
+  id: string;
+  manager_id: string;
+  school_id: string | null;
+  created_at: string;
+};
 
 export type Profile = {
   id: string;
