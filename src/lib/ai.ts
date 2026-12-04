@@ -13,7 +13,10 @@ export type AiKind =
   | "questions"
   | "report_comment"
   | "class_summary"
-  | "parent_summary";
+  | "parent_summary"
+  | "announcement"
+  | "complaint_summary"
+  | "school_flags";
 
 export type AiResult =
   | { demo: true }
