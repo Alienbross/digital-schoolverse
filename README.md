@@ -245,3 +245,5 @@ Without env vars the app still builds and runs, but shows a
 <!-- Trigger redeploy: notifications panel fix -->
 <!-- Trigger redeploy: Gemini AI switch -->
 <!-- Trigger redeploy: Mother Board Analytics fix -->
+
+<!-- Trigger redeploy: Mother Board Home logins tile fix -->
