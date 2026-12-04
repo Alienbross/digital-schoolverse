@@ -251,3 +251,5 @@ Without env vars the app still builds and runs, but shows a
 
 <!-- Trigger redeploy: stale logo note fix -->
 <!-- Trigger redeploy: news and vote notifications fix -->
+
+<!-- Trigger redeploy: favicon layout, vote results, news detail pages -->
