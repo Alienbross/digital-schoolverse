@@ -15,6 +15,7 @@ import { InstallAppButton, InstallBanner } from "@/components/install-app";
 
 const SCHOOL_NAV = [
   { href: "/", label: "Overview" },
+  { href: "/ai", label: "AI Assistant" },
   { href: "/setup", label: "School Setup" },
   { href: "/registration", label: "Registration & Approvals" },
   { href: "/classes", label: "Classes & Arms" },
@@ -40,6 +41,7 @@ const SCHOOL_NAV = [
 const MB_NAV = [
   { href: "/mother-board", label: "Mother Board" },
   { href: "/mother-board/schools", label: "Schools" },
+  { href: "/mother-board/managers", label: "Managers" },
   { href: "/mother-board/logins", label: "Logins & People" },
   { href: "/mother-board/invites", label: "Invites" },
   { href: "/mother-board/analytics", label: "Analytics" },
@@ -48,11 +50,19 @@ const MB_NAV = [
   { href: "/mother-board/access", label: "Access Model" },
 ];
 
+// A manager (migration 0047) works under the platform owner and
+// manages only their assigned schools - their Mother Board is the
+// manager area, not the owner's pages.
+const MANAGER_NAV = [
+  { href: "/manager", label: "My Schools" },
+];
+
 // Each role lands in its own workspace; the admin/owner keep the
 // full school workspace. The platform owner also sees the Mother
 // Board nav above.
 const TEACHER_NAV = [
   { href: "/teacher", label: "Teacher workspace" },
+  { href: "/teacher?tab=ai", label: "AI Teacher Assistant" },
   { href: "/games", label: "Games" },
   { href: "/votes", label: "Voting" },
   { href: "/news", label: "School News" },
@@ -67,6 +77,7 @@ const TEACHER_NAV = [
 
 const STUDENT_NAV = [
   { href: "/student", label: "Student workspace" },
+  { href: "/student?tab=tutor", label: "AI Study Tutor" },
   { href: "/games", label: "Games" },
   { href: "/votes", label: "Voting" },
   { href: "/news", label: "School News" },
@@ -76,6 +87,7 @@ const STUDENT_NAV = [
 
 const PARENT_NAV = [
   { href: "/parent", label: "Parent workspace" },
+  { href: "/parent?tab=helper", label: "AI Parent Helper" },
   { href: "/games", label: "Games" },
   { href: "/votes", label: "Voting" },
   { href: "/news", label: "School News" },
@@ -385,11 +397,13 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const nav =
     isOwner || profile.role === "school_admin"
       ? SCHOOL_NAV
-      : profile.role === "teacher"
-        ? TEACHER_NAV
-        : profile.role === "student"
-          ? STUDENT_NAV
-          : PARENT_NAV;
+      : profile.role === "manager"
+        ? MANAGER_NAV
+        : profile.role === "teacher"
+          ? TEACHER_NAV
+          : profile.role === "student"
+            ? STUDENT_NAV
+            : PARENT_NAV;
   const inMotherBoard = pathname.startsWith("/mother-board");
 
   const navLinks = (
@@ -564,7 +578,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
         )}
 
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/60">
-          {isOwner ? "School workspace" : "My school"}
+          {isOwner ? "School workspace" : profile.role === "manager" ? "Manager" : "My school"}
         </p>
         <nav className="flex flex-col gap-1">{navLinks(nav, { base })}</nav>
 
