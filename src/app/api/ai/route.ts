@@ -1,19 +1,19 @@
 // POST /api/ai - the single server-side entry point for the AI assistants
 // (AI Teacher Assistant, AI Parent Helper, AI Study Tutor).
 //
-// The OpenAI-compatible API key lives only here, on the server, in the
-// OPENAI_API_KEY env var - it is never sent to the browser. Set
-// OPENAI_BASE_URL to point at another OpenAI-compatible provider and
-// OPENAI_MODEL to pick the model (default gpt-4o-mini).
+// The Google Gemini API key lives only here, on the server, in the
+// GEMINI_API_KEY env var - it is never sent to the browser. The free
+// tier of Gemini is enough for a school pilot. Model: gemini-2.0-flash,
+// called through the Generative Language REST API with fetch - no new
+// dependency.
 //
 // Behaviour:
 // - No key configured: { demo: true }. The UI then uses its existing
 //   template draft, clearly labelled demo, exactly as before.
-// - Key configured: the caller's prompt is sent to the provider's chat
-//   completions endpoint and the reply text comes back as { demo: false,
-//   text }. Only the data the UI already collects is sent - class,
-//   subject, topic, and the scores/attendance facts the screen already
-//   shows - nothing extra.
+// - Key configured: the caller's prompt is sent to Gemini and the reply
+//   text comes back as { demo: false, text }. Only the data the UI
+//   already collects is sent - class, subject, topic, and the
+//   scores/attendance facts the screen already shows - nothing extra.
 // - Provider error: a 502 with a plain message. The UI falls back to the
 //   template draft. Provider error bodies are never forwarded.
 //
@@ -55,12 +55,14 @@ const SYSTEM_PROMPTS: Record<AiKind, string> = {
 
 const MAX_PROMPT_CHARS = 4000;
 const MAX_CONTEXT_CHARS = 2000;
+const GEMINI_MODEL = "gemini-2.0-flash";
+const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
 export async function GET() {
   // Per request: whether a key is set can change without a redeploy of
   // the page, so this must never prerender (see the manifest route).
   await connection();
-  return Response.json({ configured: Boolean(process.env.OPENAI_API_KEY) });
+  return Response.json({ configured: Boolean(process.env.GEMINI_API_KEY) });
 }
 
 export async function POST(request: Request) {
@@ -86,7 +88,7 @@ export async function POST(request: Request) {
   const prompt = input.prompt.trim();
   const context = typeof input.context === "string" ? input.context.trim() : "";
 
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return Response.json({ demo: true });
 
   // The caller must be signed in, so the key cannot be spent anonymously.
@@ -109,30 +111,32 @@ export async function POST(request: Request) {
     );
   }
 
-  const baseUrl = (process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").replace(
-    /\/$/,
-    "",
-  );
-  const model = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
   let res: Response;
   try {
-    res = await fetch(`${baseUrl}/chat/completions`, {
+    res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model,
-        temperature: 0.7,
-        max_tokens: 1200,
-        messages: [
-          { role: "system", content: SYSTEM_PROMPTS[kind] },
+        systemInstruction: {
+          parts: [{ text: SYSTEM_PROMPTS[kind] }],
+        },
+        contents: [
           {
-            role: "user",
-            content: context ? `${prompt}\n\nFacts to use:\n${context}` : prompt,
+            parts: [
+              {
+                text: context
+                  ? `${prompt}\n\nFacts to use:\n${context}`
+                  : prompt,
+              },
+            ],
           },
         ],
+        generationConfig: {
+          temperature: 0.7,
+          maxOutputTokens: 1200,
+        },
       }),
     });
   } catch {
@@ -154,9 +158,12 @@ export async function POST(request: Request) {
     );
   }
   const json = (await res.json().catch(() => null)) as {
-    choices?: { message?: { content?: string } }[];
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
   } | null;
-  const text = json?.choices?.[0]?.message?.content?.trim();
+  const text = json?.candidates?.[0]?.content?.parts
+    ?.map((part) => part.text ?? "")
+    .join("")
+    .trim();
   if (!text) {
     return Response.json(
       {
