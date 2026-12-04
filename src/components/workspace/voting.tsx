@@ -10,6 +10,7 @@ import {
   closeVote,
   createVote,
   deleteVote,
+  fetchAdminVoteResults,
   fetchClassIdsForUser,
   fetchSchoolClasses,
   fetchVoteResults,
@@ -17,6 +18,7 @@ import {
   isVoteOpen,
   uploadVoteOptionImage,
   VOTE_IMAGE_ACCEPT_ATTR,
+  type AdminVoteResults,
   type AudienceType,
   type SchoolClass,
   type VoteResult,
@@ -46,7 +48,9 @@ export default function VotingSection({
   // Admin create-vote form.
   const [title, setTitle] = useState("");
   const [question, setQuestion] = useState("");
-  const [anonymous, setAnonymous] = useState(false);
+  // Anonymous by default: voters are told their vote is anonymous
+  // unless the admin actively picks "Show who voted".
+  const [anonymous, setAnonymous] = useState(true);
   const [audience, setAudience] = useState<AudienceType>("everybody");
   const [classId, setClassId] = useState("");
   const [opensAt, setOpensAt] = useState("");
@@ -57,6 +61,13 @@ export default function VotingSection({
 
   // Results, keyed by vote id, once a vote is closed.
   const [results, setResults] = useState<Record<string, { results: VoteResult[]; total: number }>>({});
+
+  // Admin results view: which vote's metrics are open, and the live
+  // results (counts, timing, voters) loaded for it. Works while the
+  // vote is still open as well as after it closes.
+  const [viewingId, setViewingId] = useState<string | null>(null);
+  const [adminResults, setAdminResults] = useState<Record<string, AdminVoteResults>>({});
+  const [adminResultsBusy, setAdminResultsBusy] = useState<string | null>(null);
 
   const user: VotingUser | null = profile
     ? {
@@ -92,6 +103,99 @@ export default function VotingSection({
       return;
     }
     setResults((prev) => ({ ...prev, [voteId]: { results: res.data.results, total: res.data.total } }));
+  };
+
+  /** Admin View button: load live metrics for one vote (open or
+   *  closed) and open its results view. */
+  const toggleAdminView = async (voteId: string) => {
+    if (viewingId === voteId) {
+      setViewingId(null);
+      return;
+    }
+    setViewingId(voteId);
+    if (adminResults[voteId]) return;
+    setAdminResultsBusy(voteId);
+    const res = await fetchAdminVoteResults(voteId);
+    setAdminResultsBusy(null);
+    if (!res.ok) {
+      setMsg(res.error);
+      return;
+    }
+    setAdminResults((prev) => ({ ...prev, [voteId]: res.data }));
+  };
+
+  /** Admin results view: timing, per-option totals and - only when
+   *  the vote is not anonymous - who voted for what. */
+  const renderAdminResults = (vote: VoteWithOptions) => {
+    if (viewingId !== vote.id) return null;
+    if (adminResultsBusy === vote.id) {
+      return <p className="mt-3 text-sm text-slate-500">Loading results…</p>;
+    }
+    const r = adminResults[vote.id];
+    if (!r) return null;
+    const v = r.vote;
+    const fmtDateTime = (iso: string | null) =>
+      iso ? new Date(iso).toLocaleString() : "Not set";
+    return (
+      <div className="mt-3 rounded-xl border border-line bg-mist p-3">
+        <p className="text-sm font-semibold">Results - {r.total} vote{r.total === 1 ? "" : "s"} in total</p>
+        <ul className="mt-2 space-y-1 text-sm text-slate-600">
+          <li>Created: {fmtDateTime(v.created_at)}</li>
+          <li>Opens: {fmtDateTime(v.opens_at)}</li>
+          <li>Closes: {fmtDateTime(v.closes_at)}</li>
+          <li>Status: {v.status}{v.status === "Open" && isVoteOpen(v) ? " - voting is open now" : ""}</li>
+          <li>{v.anonymous ? "Anonymous - voters are not shown, only totals." : "Not anonymous - who voted is listed below."}</li>
+        </ul>
+        {r.total === 0 ? (
+          <p className="mt-3 text-sm text-slate-500">No votes have been cast yet.</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {r.options.map((option) => {
+              const pct = Math.round((option.count / r.total) * 100);
+              return (
+                <li key={option.id}>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="flex items-center gap-2">
+                      {option.image_url && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={option.image_url} alt="" className="h-8 w-8 rounded object-cover" />
+                      )}
+                      {option.name}
+                    </span>
+                    <span className="font-semibold">
+                      {option.count} vote{option.count === 1 ? "" : "s"} - {pct}%
+                    </span>
+                  </div>
+                  <div className="mt-1 h-2 overflow-hidden rounded bg-white">
+                    <div className="dsv-bar h-full bg-royal" style={{ width: `${pct}%` }} />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {!v.anonymous && r.voters.length > 0 && (
+          <div className="mt-4">
+            <p className="text-sm font-semibold">Who voted</p>
+            <ul className="mt-2 space-y-1 text-sm">
+              {r.voters.map((w, i) => (
+                <li key={i} className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-1 last:border-0">
+                  <span>
+                    {w.name}
+                    {w.role ? <span className="text-slate-500"> · {w.role}</span> : null}
+                    {" - "}
+                    {w.option_name ?? "Unknown option"}
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    {new Date(w.voted_at).toLocaleString()}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    );
   };
 
   useEffect(() => {
@@ -153,7 +257,7 @@ export default function VotingSection({
     );
     setTitle("");
     setQuestion("");
-    setAnonymous(false);
+    setAnonymous(true);
     setAudience("everybody");
     setClassId("");
     setOpensAt("");
@@ -375,14 +479,49 @@ export default function VotingSection({
                 />
               </div>
             </div>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={anonymous}
-                onChange={(e) => setAnonymous(e.target.checked)}
-              />
-              Anonymous - nobody sees who voted for what
-            </label>
+            <div>
+              <span className={labelCls}>Who can see who voted</span>
+              <div className="space-y-2">
+                <label
+                  className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm ${
+                    anonymous ? "border-royal bg-sky-50" : "border-line bg-white"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="vote-anonymous"
+                    checked={anonymous}
+                    onChange={() => setAnonymous(true)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <span className="font-semibold">Anonymous</span>
+                    <span className="block text-slate-500">
+                      Nobody sees who voted for what - not even the admin. Only the totals show.
+                    </span>
+                  </span>
+                </label>
+                <label
+                  className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm ${
+                    !anonymous ? "border-royal bg-sky-50" : "border-line bg-white"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="vote-anonymous"
+                    checked={!anonymous}
+                    onChange={() => setAnonymous(false)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <span className="font-semibold">Show who voted</span>
+                    <span className="block text-slate-500">
+                      The admin can see who voted for what in the View page. Voters still only see totals, after the vote closes.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            </div>
             <div>
               <span className={labelCls}>Options - at least two, each with a typed name and an optional picture</span>
               <ul className="space-y-3">
@@ -456,6 +595,13 @@ export default function VotingSection({
                 </div>
                 {mode === "admin" && (
                   <div className="flex shrink-0 gap-2">
+                    <button
+                      className={btnCls}
+                      disabled={adminResultsBusy === vote.id}
+                      onClick={() => void toggleAdminView(vote.id)}
+                    >
+                      {viewingId === vote.id ? "Hide" : "View"}
+                    </button>
                     <button className={btnCls} disabled={busyId === vote.id} onClick={() => doClose(vote)}>
                       Close
                     </button>
@@ -469,6 +615,7 @@ export default function VotingSection({
                   </div>
                 )}
               </div>
+              {mode === "admin" && renderAdminResults(vote)}
               {mode === "vote" && (
                 <>
                   {renderOptionsForVoting(vote)}
@@ -500,13 +647,27 @@ export default function VotingSection({
         )}
         {closedVotes.map((vote) => (
           <Card key={vote.id}>
-            <h3 className="font-semibold">{vote.title}</h3>
-            {vote.question && <p className="mt-1 text-sm text-slate-600">{vote.question}</p>}
-            <p className="mt-1 text-xs text-slate-500">
-              {audienceLabel(vote)}
-              {vote.anonymous ? " · Anonymous" : ""}
-              {" · "}Closed: {fmtDate(vote.closes_at)}
-            </p>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-semibold">{vote.title}</h3>
+                {vote.question && <p className="mt-1 text-sm text-slate-600">{vote.question}</p>}
+                <p className="mt-1 text-xs text-slate-500">
+                  {audienceLabel(vote)}
+                  {vote.anonymous ? " · Anonymous" : ""}
+                  {" · "}Closed: {fmtDate(vote.closes_at)}
+                </p>
+              </div>
+              {mode === "admin" && (
+                <button
+                  className={btnCls}
+                  disabled={adminResultsBusy === vote.id}
+                  onClick={() => void toggleAdminView(vote.id)}
+                >
+                  {viewingId === vote.id ? "Hide" : "View"}
+                </button>
+              )}
+            </div>
+            {mode === "admin" && renderAdminResults(vote)}
             <div className="mt-3">{renderResults(vote)}</div>
             {mode === "admin" && (
               <button
