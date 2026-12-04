@@ -25,6 +25,9 @@ type AuthState = {
    *  (sees all schools) or when no school applies. */
   schoolId: string | null;
   isOwner: boolean;
+  /** True for a manager account (migration 0047): works under the
+   *  platform owner and manages only their assigned schools. */
+  isManager: boolean;
   /** The school a /<slug> path points at (resolved by the shell from
    *  the URL). Null on plain routes. */
   pathSlug: string | null;
@@ -45,6 +48,7 @@ const AuthContext = createContext<AuthState>({
   profile: null,
   schoolId: null,
   isOwner: false,
+  isManager: false,
   pathSlug: null,
   pathSchool: null,
   pathSchoolStatus: "none",
@@ -185,6 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const isOwner = profile?.role === "platform_owner";
+  const isManager = profile?.role === "manager";
   // School users are scoped to their own school. The platform owner is
   // scoped to the school they picked in the header (or null = all schools).
   // On a /<slug> path, the path's school wins for everyone - the shell
@@ -200,6 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profile,
       schoolId,
       isOwner,
+      isManager,
       pathSlug,
       pathSchool,
       pathSchoolStatus,
@@ -215,6 +221,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profile,
       schoolId,
       isOwner,
+      isManager,
       pathSlug,
       pathSchool,
       pathSchoolStatus,
