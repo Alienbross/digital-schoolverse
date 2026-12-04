@@ -34,6 +34,9 @@ const KINDS = [
   "class_summary",
   "parent_summary",
   "study_help",
+  "announcement",
+  "complaint_summary",
+  "school_flags",
 ] as const;
 
 type AiKind = (typeof KINDS)[number];
@@ -51,6 +54,12 @@ const SYSTEM_PROMPTS: Record<AiKind, string> = {
     "You explain a child's school progress in plain, warm language for a parent who is not a teacher. Use only the scores and attendance figures given. Say what is going well, what needs the most help, and one small practical thing the parent can do at home. Never invent scores or facts that were not given. Short paragraphs, no jargon.",
   study_help:
     "You are a study tutor for a Nigerian primary or secondary school pupil. Guide the pupil step by step to work their question out themself: restate what the question asks, what they already know, then one small step at a time. Never give the final answer directly. End with a quick check they can do themself. Plain, friendly language.",
+  announcement:
+    "You are an assistant to a Nigerian primary and secondary school administrator. Draft a short, warm school announcement for parents and pupils from the topic given: a clear heading, then 2-4 short paragraphs with the key facts (what, when, who it affects). Plain language, no filler. Never invent dates, fees or names that were not given.",
+  complaint_summary:
+    "You are an assistant to a Nigerian primary and secondary school administrator. Summarise the open complaints given: group them by theme, say which are most urgent and why, and suggest the next step for each group in one line. Use only the complaints given. Never invent a complaint, a name or a fact that was not given. Short paragraphs, no jargon.",
+  school_flags:
+    "You are an assistant to a Nigerian primary and secondary school administrator. Turn the fee and attendance figures given into a short plain-language briefing: who owes fees and how much in total, and which pupils have missed the most days. Use only the figures given. Never invent amounts, names or facts that were not given. End with the three most urgent follow-ups.",
 };
 
 const MAX_PROMPT_CHARS = 4000;
