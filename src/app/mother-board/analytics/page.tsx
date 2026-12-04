@@ -17,43 +17,97 @@ type Row = {
   invitesAccepted: number;
 };
 
+const emptyRow = (school: School): Row => ({
+  school,
+  students: 0,
+  teachers: 0,
+  parents: 0,
+  openComplaints: 0,
+  feesCollected: 0,
+  invitesAccepted: 0,
+});
+
+async function loadRow(school: School): Promise<Row> {
+  try {
+    const c = await schoolCounts(school.id);
+    const { data: pay } = await supabase
+      .from("fee_payments")
+      .select("amount")
+      .eq("school_id", school.id);
+    const collected = (pay ?? []).reduce((sum, r) => sum + Number((r as { amount: number }).amount || 0), 0);
+    const { count: acc } = await supabase
+      .from("invites")
+      .select("*", { count: "exact", head: true })
+      .eq("school_id", school.id)
+      .eq("status", "Accepted");
+    return { school, ...c, feesCollected: collected, invitesAccepted: acc ?? 0 };
+  } catch {
+    // One school's detail failing must never blank the whole page -
+    // show that school with zeros and keep the rest.
+    return emptyRow(school);
+  }
+}
+
+async function loadLogins(): Promise<number> {
+  // The direct profiles count reads 0 for the owner even though
+  // profile rows exist (see migration 0044), so count server-side.
+  // If the function has not been run live yet, fall back to the
+  // direct count instead of failing the page.
+  const { data, error } = await supabase.rpc("mother_board_logins_count");
+  if (!error && typeof data === "number") return data;
+  const { count } = await supabase.from("profiles").select("*", { count: "exact", head: true });
+  return count ?? 0;
+}
+
 export default function MotherBoardAnalytics() {
+  const [schools, setSchools] = useState<School[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
-  const [totals, setTotals] = useState({ schools: 0, logins: 0, students: 0, teachers: 0, parents: 0, fees: 0, complaints: 0 });
+  const [logins, setLogins] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
+    let alive = true;
     (async () => {
-      const { data: s } = await supabase.from("schools").select("*").order("name");
-      const schools = (s as School[]) ?? [];
-      const next: Row[] = [];
-      let students = 0, teachers = 0, parents = 0, fees = 0, complaints = 0;
-      for (const school of schools) {
-        const c = await schoolCounts(school.id);
-        const { data: pay } = await supabase
-          .from("fee_payments")
-          .select("amount")
-          .eq("school_id", school.id);
-        const collected = (pay ?? []).reduce((sum, r) => sum + Number((r as { amount: number }).amount || 0), 0);
-        const { count: acc } = await supabase
-          .from("invites")
-          .select("*", { count: "exact", head: true })
-          .eq("school_id", school.id)
-          .eq("status", "Accepted");
-        students += c.students; teachers += c.teachers; parents += c.parents;
-        fees += collected; complaints += c.openComplaints;
-        next.push({ school, ...c, feesCollected: collected, invitesAccepted: acc ?? 0 });
+      // Schools first, on their own: the list and the Schools total
+      // show as soon as this one query returns, even if a detail
+      // query below is slow or fails.
+      const { data: s, error: schoolsError } = await supabase.from("schools").select("*").order("name");
+      if (!alive) return;
+      if (schoolsError) {
+        setError(`Could not load schools: ${schoolsError.message}`);
+        setLoading(false);
+        return;
       }
-      const { count: lc } = await supabase.from("profiles").select("*", { count: "exact", head: true });
-      setRows(next);
-      setTotals({ schools: schools.length, logins: lc ?? 0, students, teachers, parents, fees, complaints });
+      const list = (s as School[]) ?? [];
+      setSchools(list);
+      // Per-school details in parallel, not one school after another,
+      // so the page fills in fast; a failed school keeps zeros.
+      const loaded = await Promise.all(list.map((school) => loadRow(school)));
+      if (!alive) return;
+      setRows(loaded);
+      setLogins(await loadLogins());
+      if (!alive) return;
+      setLoading(false);
     })();
+    return () => {
+      alive = false;
+    };
   }, []);
+
+  const totals = {
+    schools: schools.length,
+    logins,
+    students: rows.reduce((sum, r) => sum + r.students, 0),
+    fees: rows.reduce((sum, r) => sum + r.feesCollected, 0),
+  };
 
   const fmt = (n: number) => `₦${n.toLocaleString()}`;
   const maxStudents = Math.max(1, ...rows.map((r) => r.students));
 
   return (
     <div>
+      {error && <p className="mb-4 text-sm font-medium text-red-600">{error}</p>}
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
           { label: "Schools", value: totals.schools },
@@ -87,7 +141,8 @@ export default function MotherBoardAnalytics() {
               </p>
             </li>
           ))}
-          {rows.length === 0 && <li className="text-slate-400">No schools yet.</li>}
+          {loading && <li className="text-slate-400">Loading analytics…</li>}
+          {!loading && !error && rows.length === 0 && <li className="text-slate-400">No schools yet.</li>}
         </ul>
         <p className="mt-3 text-xs text-slate-400">
           Fees collected sums recorded fee payments per school. Deeper
