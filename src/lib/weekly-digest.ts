@@ -3,9 +3,12 @@
 // Rule: only urgent things notify parents straight away - sickbay,
 // emergency and sent home, the existing alert types in
 // src/lib/sickbay.ts, which this file does NOT touch. Everything
-// else a teacher records for parents (homework, school news) waits
-// for the weekly summary: it is queued here, and once a week the
-// admin sends one summary per parent covering that week's items.
+// else a teacher records for parents (homework) waits for the
+// weekly summary: it is queued here, and once a week the admin
+// sends one summary per parent covering that week's items. School
+// news does NOT wait: news is meant to be seen when it is posted,
+// so src/lib/news.ts notifies parents straight away (migration
+// 0045); only homework goes through the digest now.
 //
 // notifyParentsDigestAware is the routing point: when the school's
 // weekly digest is on, parent recipients get a queued item instead
@@ -76,8 +79,9 @@ export async function queueParentDigestItem(args: {
 /**
  * Route a parent notification: queue it for the weekly summary when
  * the digest is on, or send it straight away when it is off. Used
- * by the non-urgent notifiers (homework in src/lib/homework-reminders.ts
- * and school news in src/lib/news.ts). Returns how many parents were
+ * by the non-urgent notifier for homework (src/lib/homework-reminders.ts).
+ * School news used to go through here too; since migration 0045 it
+ * notifies straight away instead. Returns how many parents were
  * queued or notified. A queue failure falls back to an immediate
  * notification, so the parent is never left uninformed.
  */
