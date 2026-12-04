@@ -146,7 +146,11 @@ export default function VotingSection({
       setMsg(res.error);
       return;
     }
-    setMsg("Vote created.");
+    setMsg(
+      res.data.notifyError
+        ? `Vote created, but notifications could not be sent: ${res.data.notifyError}`
+        : "Vote created.",
+    );
     setTitle("");
     setQuestion("");
     setAnonymous(false);
