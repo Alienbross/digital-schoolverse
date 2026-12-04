@@ -72,6 +72,19 @@ export default function ParentWorkspace() {
   const { schoolId, profile, loading: authLoading } = useAuth();
   const base = useWorkspaceBase();
   const [tab, setTab] = useState<Tab>("children");
+  // Deep link from the sidebar (e.g. /parent?tab=helper): open that
+  // tab on arrival instead of the default, so the AI helper is one
+  // click away rather than buried in the tab row.
+  useEffect(() => {
+    try {
+      const wanted = new URLSearchParams(window.location.search).get("tab");
+      if (wanted && (TABS as { id: string }[]).some((t) => t.id === wanted)) {
+        setTab(wanted as Tab);
+      }
+    } catch {
+      /* no query - keep the default tab */
+    }
+  }, []);
   const [parents, setParents] = useState<Parent[]>([]);
   const [pickerParentId, setPickerParentId] = useState("");
   const [children, setChildren] = useState<ChildData[]>([]);
