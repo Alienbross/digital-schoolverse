@@ -130,10 +130,9 @@ export function LogoUploadField({
         <p className="mt-1 text-xs text-slate-500">
           PNG, JPG or WebP, up to 2 MB. This logo appears on the school
           portal header for every user of the school, on the sign-in page,
-          and at the top of student report cards. Its main colour becomes
-          the portal colour, and the tab icon and home-screen icon become
-          this logo. A colour you pick below is never overwritten by a
-          logo upload.
+          and at the top of student report cards. The tab icon and
+          home-screen icon become this logo. Uploading a logo never changes
+          the portal colour - only the platform owner can change that.
         </p>
         {msg && <p className="mt-1 text-xs font-medium text-royal">{msg}</p>}
       </div>
