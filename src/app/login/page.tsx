@@ -133,6 +133,7 @@ export default function Login({ schoolSlug }: { schoolSlug?: string }) {
       const base = slug ? `/${slug}` : "";
       let dest = `${base}/` || "/";
       if (role === "platform_owner") dest = "/mother-board";
+      else if (role === "manager") dest = "/manager";
       else if (role === "teacher") dest = `${base}/teacher`;
       else if (role === "student") dest = `${base}/student`;
       else if (role === "parent") dest = `${base}/parent`;
