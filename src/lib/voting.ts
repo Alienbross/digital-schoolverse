@@ -354,6 +354,63 @@ export async function fetchVoteResults(
   };
 }
 
+/** One voter on a vote, as the admin sees them. Only ever returned
+ *  when the vote is NOT anonymous - the RPC returns an empty list
+ *  for anonymous votes, so names can never leak through here. */
+export type AdminVoteVoter = {
+  name: string;
+  role: string | null;
+  option_id: string;
+  option_name: string | null;
+  voted_at: string;
+};
+
+/** Live metrics for one vote, for the school admin (and the
+ *  platform owner). Works while the vote is still open as well as
+ *  after it closes - the admin watches voting as it happens, while
+ *  voters only ever see results after the vote closes. */
+export type AdminVoteResults = {
+  vote: Vote;
+  options: (VoteOption & { count: number })[];
+  total: number;
+  voters: AdminVoteVoter[];
+};
+
+/** Admin vote results, via the vote_results_admin RPC (migration
+ *  0046): per-option counts, total voters, timing, and - only for
+ *  non-anonymous votes - who voted for what. Names resolve
+ *  server-side, so this never depends on a client-side profiles
+ *  read. */
+export async function fetchAdminVoteResults(
+  voteId: string,
+): Promise<Result<AdminVoteResults>> {
+  const { data, error } = await supabase.rpc("vote_results_admin", {
+    p_vote_id: voteId,
+  });
+  if (error) {
+    return { ok: false, error: `Could not load the results: ${error.message}` };
+  }
+  const res = data as {
+    error?: string;
+    vote?: Vote;
+    options?: (VoteOption & { count: number })[];
+    total?: number;
+    voters?: AdminVoteVoter[];
+  } | null;
+  if (!res) return { ok: false, error: "This vote no longer exists." };
+  if (res.error) return { ok: false, error: res.error };
+  if (!res.vote) return { ok: false, error: "This vote no longer exists." };
+  return {
+    ok: true,
+    data: {
+      vote: res.vote,
+      options: (res.options ?? []).sort((a, b) => a.sort_order - b.sort_order),
+      total: res.total ?? 0,
+      voters: res.voters ?? [],
+    },
+  };
+}
+
 export type CreateVoteInput = {
   schoolId: string;
   title: string;
