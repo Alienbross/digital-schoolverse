@@ -59,6 +59,19 @@ export default function StudentWorkspace() {
   const { schoolId, profile, loading: authLoading } = useAuth();
   const base = useWorkspaceBase();
   const [tab, setTab] = useState<Tab>("subjects");
+  // Deep link from the sidebar (e.g. /student?tab=tutor): open that
+  // tab on arrival instead of the default, so the AI tutor is one
+  // click away rather than the last tab in the row.
+  useEffect(() => {
+    try {
+      const wanted = new URLSearchParams(window.location.search).get("tab");
+      if (wanted && (TABS as { id: string }[]).some((t) => t.id === wanted)) {
+        setTab(wanted as Tab);
+      }
+    } catch {
+      /* no query - keep the default tab */
+    }
+  }, []);
   const [school, setSchool] = useState<{ id: string; name: string; motto: string | null; logo_url: string | null } | null>(null);
   const [students, setStudents] = useState<Student[]>([]);
   const [pickerStudentId, setPickerStudentId] = useState("");
