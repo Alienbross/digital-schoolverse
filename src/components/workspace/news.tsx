@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams, usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { btnCls, Card, inputCls, labelCls, PageHeader } from "@/components/ui";
@@ -11,7 +13,9 @@ import {
   deleteNews,
   fetchAllNews,
   fetchNewsForUser,
+  fetchNewsItemForUser,
   fetchNewsReadIds,
+  fetchParentChildClassIds,
   markNewsAsRead,
   uploadNewsImage,
   type NewsAudience,
@@ -43,6 +47,7 @@ export default function NewsSection({
   mode: "admin" | "view";
 }) {
   const { profile, loading: authLoading } = useAuth();
+  const pathname = usePathname();
   const [items, setItems] = useState<SchoolNewsItem[]>([]);
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [title, setTitle] = useState("");
@@ -72,30 +77,10 @@ export default function NewsSection({
     }
     // View mode: a parent needs their children's classes to match
     // parents_of_classes news.
-    let childIds: string[] = [];
-    if (profile?.role === "parent" && profile.parent_id) {
-      const { data: links } = await supabase
-        .from("parent_children")
-        .select("student_id")
-        .eq("parent_id", profile.parent_id)
-        .eq("status", "Approved");
-      const studentIds = ((links as { student_id: string }[] | null) ?? []).map(
-        (l) => l.student_id,
-      );
-      if (studentIds.length > 0) {
-        const { data: pupils } = await supabase
-          .from("students")
-          .select("id, class_id")
-          .in("id", studentIds);
-        childIds = [
-          ...new Set(
-            ((pupils as { class_id: string | null }[] | null) ?? [])
-              .map((p) => p.class_id)
-              .filter((c): c is string => !!c),
-          ),
-        ];
-      }
-    }
+    const childIds =
+      profile?.role === "parent"
+        ? await fetchParentChildClassIds(profile.parent_id)
+        : [];
     const items = await fetchNewsForUser(schoolId, profile, childIds);
     setItems(items);
     if (profile?.id) {
@@ -329,34 +314,42 @@ export default function NewsSection({
         {items.length === 0 && (
           <p className="text-sm text-slate-500">No news yet.</p>
         )}
-        <ul className="space-y-4">
+        {/* A plain list of headings: tap one to open it on its own
+            page, with the picture and the full text. The full body
+            is not shown inline any more. */}
+        <ul className="space-y-2">
           {items.map((item) => (
             <li key={item.id}>
               <Card>
-                {item.image_url && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={item.image_url}
-                    alt=""
-                    className="mb-3 max-h-64 w-full rounded-lg object-cover"
-                  />
-                )}
-                <h3 className="font-semibold">
-                  {item.title}
-                  {mode === "view" && !readIds.has(item.id) && (
-                    <span className="ml-2 rounded-full bg-royal px-2 py-0.5 text-xs font-bold text-white">
-                      New
+                <div className="flex items-start justify-between gap-3">
+                  <Link
+                    href={`${pathname}/${item.id}`}
+                    className="min-w-0 flex-1"
+                  >
+                    <span className="block truncate font-semibold text-royal hover:underline">
+                      {item.title}
+                      {mode === "view" && !readIds.has(item.id) && (
+                        <span className="ml-2 rounded-full bg-royal px-2 py-0.5 text-xs font-bold text-white">
+                          New
+                        </span>
+                      )}
                     </span>
-                  )}
-                </h3>
-                <p className="mt-1 whitespace-pre-wrap text-sm">{item.body}</p>
-                <p className="mt-2 text-xs text-slate-500">
-                  {new Date(item.created_at).toLocaleDateString()} ·{" "}
-                  {mode === "admin" ? audienceNote(item) : "Posted by your school"}
-                </p>
+                    <span className="mt-1 block text-xs text-slate-500">
+                      {new Date(item.created_at).toLocaleDateString()} ·{" "}
+                      {mode === "admin" ? audienceNote(item) : "Posted by your school"}
+                      {item.image_url ? " · Has picture" : ""}
+                    </span>
+                  </Link>
+                  <Link
+                    href={`${pathname}/${item.id}`}
+                    className="shrink-0 text-sm font-semibold text-royal"
+                  >
+                    Read more →
+                  </Link>
+                </div>
                 {mode === "admin" && (
                   <button
-                    className="mt-3 rounded-lg border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                    className="mt-2 rounded-lg border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
                     onClick={() => removeNews(item)}
                     disabled={deletingId === item.id}
                   >
@@ -369,5 +362,92 @@ export default function NewsSection({
         </ul>
       </div>
     </div>
+  );
+}
+
+/** One news item on its own page: the picture (when attached) and
+ *  the full text. Opening it marks it read in view mode, so the
+ *  unread banner on the list counts down. Used by /news/[id] and
+ *  /<school-slug>/news/[id]. */
+export function NewsDetail() {
+  const { schoolId, profile, loading: authLoading } = useAuth();
+  const params = useParams<{ id: string }>();
+  const pathname = usePathname();
+  const newsId = params.id;
+  const [item, setItem] = useState<SchoolNewsItem | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [notFound, setNotFound] = useState(false);
+  const mode =
+    profile?.role === "school_admin" || profile?.role === "platform_owner"
+      ? "admin"
+      : "view";
+
+  useEffect(() => {
+    if (authLoading || !schoolId || !newsId) return;
+    const load = async () => {
+      const childIds =
+        profile?.role === "parent"
+          ? await fetchParentChildClassIds(profile.parent_id)
+          : [];
+      const found = await fetchNewsItemForUser(schoolId, newsId, profile, childIds);
+      if (!found) {
+        setNotFound(true);
+        setLoaded(true);
+        return;
+      }
+      setItem(found);
+      setLoaded(true);
+      // Reading the item counts as reading it.
+      if (mode === "view" && profile?.id) {
+        void markNewsAsRead(profile.id, [found.id]);
+      }
+    };
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, schoolId, newsId]);
+
+  // Back to the list: the detail route is /news/<id>, so the list is
+  // one segment up.
+  const listHref = pathname.split("/").slice(0, -1).join("/") || "/news";
+
+  if (!loaded) {
+    return (
+      <main className="mx-auto w-full max-w-5xl px-4 py-12">
+        <p className="text-sm text-slate-500">Loading…</p>
+      </main>
+    );
+  }
+  if (notFound || !item) {
+    return (
+      <main className="mx-auto w-full max-w-5xl px-4 py-12">
+        <h1 className="text-2xl font-bold text-ink">News not found</h1>
+        <p className="mt-2 text-sm text-slate-500">
+          This news item no longer exists, or it was not meant for you.
+        </p>
+        <Link href={listHref} className="mt-4 inline-block text-sm font-semibold text-royal">
+          ← Back to news
+        </Link>
+      </main>
+    );
+  }
+  return (
+    <main className="mx-auto w-full max-w-5xl px-4 py-6">
+      <Link href={listHref} className="text-sm font-semibold text-royal">
+        ← Back to news
+      </Link>
+      {item.image_url && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={item.image_url}
+          alt=""
+          className="mt-4 max-h-96 w-full rounded-xl object-cover"
+        />
+      )}
+      <h1 className="mt-4 text-2xl font-bold text-ink">{item.title}</h1>
+      <p className="mt-1 text-xs text-slate-500">
+        {new Date(item.created_at).toLocaleDateString()} · Posted by your school
+      </p>
+      <p className="mt-4 whitespace-pre-wrap text-base leading-relaxed">{item.body}</p>
+    </main>
   );
 }
