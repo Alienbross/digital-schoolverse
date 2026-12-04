@@ -12,6 +12,20 @@ const ROWS: { who: string; can: string[]; cannot: string[] }[] = [
     cannot: ["Nothing is out of reach - full control over everything."],
   },
   {
+    who: "Manager - works under the platform owner",
+    can: [
+      "See and manage only the schools the platform owner assigned to them - pupils, teachers, parents, invites and logins for those schools.",
+      "Generate logins and send password resets for their assigned schools.",
+      "Open each assigned school's control page.",
+    ],
+    cannot: [
+      "Cannot create, suspend or delete a school, or change a school's plan.",
+      "Cannot see schools they were not assigned, or any other manager's schools.",
+      "Cannot change a school's AI avatar, primary colour, logo or web address - owner only.",
+      "Cannot open the Mother Board's Schools, Plans, Analytics, Logins or Managers pages.",
+    ],
+  },
+  {
     who: "School admin - one school",
     can: [
       "Set up their own school: profile, terms, classes, subjects, students, teachers, parents.",
