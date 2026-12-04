@@ -89,6 +89,19 @@ export default function TeacherWorkspace() {
   const { schoolId, profile, loading: authLoading } = useAuth();
   const base = useWorkspaceBase();
   const [tab, setTab] = useState<Tab>("classes");
+  // Deep link from the sidebar (e.g. /teacher?tab=ai): open that tab
+  // on arrival instead of the default, so the AI assistant is one
+  // click away rather than the last tab in the row.
+  useEffect(() => {
+    try {
+      const wanted = new URLSearchParams(window.location.search).get("tab");
+      if (wanted && (TABS as { id: string }[]).some((t) => t.id === wanted)) {
+        setTab(wanted as Tab);
+      }
+    } catch {
+      /* no query - keep the default tab */
+    }
+  }, []);
   const [schoolName, setSchoolName] = useState("");
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [pickerTeacherId, setPickerTeacherId] = useState("");
