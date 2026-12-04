@@ -7,7 +7,6 @@
 
 import { supabase } from "@/lib/supabase";
 import { LOGO_BUCKET, LOGO_ACCEPT_ATTR, validateLogoFile } from "@/lib/logo";
-import { notifyParentsDigestAware } from "@/lib/weekly-digest";
 
 export type NewsAudience = "everybody" | "parents_of_classes" | "teachers_only";
 
@@ -120,8 +119,11 @@ export type CreateNewsInput = {
  *  and fan out one notification row per audience member into the
  *  existing notifications table (same insert shape as
  *  src/lib/absence-emails.ts: school_id, recipient_id, kind, title,
- *  body, link). The notification fan-out is best-effort: if it
- *  fails, the news is still posted and the error is reported. */
+ *  body, link). Every audience member is notified straight away -
+ *  school news is meant to be seen when it is posted, so parents
+ *  are NOT routed through the weekly digest here (homework still
+ *  is). The notification fan-out is best-effort: if it fails, the
+ *  news is still posted and the error is reported. */
 export async function createNews(input: CreateNewsInput): Promise<{
   ok: boolean;
   id?: string;
@@ -154,88 +156,38 @@ export async function createNews(input: CreateNewsInput): Promise<{
   }
   const newsId = (data as { id: string }).id;
 
-  // Resolve recipients: profiles in this school, filtered by role;
-  // for parents_of_classes, only parents with an approved link to a
-  // pupil in one of the chosen classes.
+  // Resolve recipients server-side (migration 0045): the audience
+  // resolver runs as SECURITY DEFINER, so the fan-out never depends
+  // on a client-side profiles read. Everyone - parents included -
+  // is notified straight away through the notify_recipients RPC
+  // (migration 0027). A failure is reported, never swallowed: an
+  // empty recipient list with no error means nobody was eligible.
   let notifyError: string | undefined;
   let notified = 0;
   try {
-    let recipientIds: string[] = [];
-    if (input.audience === "parents_of_classes") {
-      const classIds = input.classIds ?? [];
-      const { data: links } = await supabase
-        .from("parent_children")
-        .select("parent_id, students!inner(class_id)")
-        .eq("status", "Approved")
-        .in("students.class_id", classIds);
-      const parentIds = [
-        ...new Set(
-          ((links as { parent_id: string }[] | null) ?? []).map((l) => l.parent_id),
-        ),
-      ];
-      if (parentIds.length > 0) {
-        const { data: profiles } = await supabase
-          .from("profiles")
-          .select("id")
-          .eq("school_id", input.schoolId)
-          .eq("role", "parent")
-          .eq("status", "Active")
-          .in("parent_id", parentIds);
-        recipientIds = ((profiles as { id: string }[] | null) ?? []).map((p) => p.id);
-      }
-    } else if (input.audience === "teachers_only") {
-      const { data: profiles } = await supabase
-        .from("profiles")
-        .select("id")
-        .eq("school_id", input.schoolId)
-        .eq("status", "Active")
-        .in("role", ["teacher", "school_admin"]);
-      recipientIds = ((profiles as { id: string }[] | null) ?? []).map((p) => p.id);
+    const { data: ids, error: rpcErr } = await supabase.rpc(
+      "audience_profile_ids",
+      {
+        p_school_id: input.schoolId,
+        p_audience: input.audience,
+        p_class_ids: input.classIds ?? [],
+      },
+    );
+    if (rpcErr) {
+      notifyError = rpcErr.message;
     } else {
-      const { data: profiles } = await supabase
-        .from("profiles")
-        .select("id")
-        .eq("school_id", input.schoolId)
-        .eq("status", "Active");
-      recipientIds = ((profiles as { id: string }[] | null) ?? []).map((p) => p.id);
-    }
-    if (recipientIds.length > 0) {
-      // Parents go through the weekly digest (migration 0039):
-      // queued for the weekly summary when it is on, notified
-      // straight away when it is off. Everyone else is notified
-      // straight away, as before.
-      const { data: parentProfiles } = await supabase
-        .from("profiles")
-        .select("id")
-        .in("id", recipientIds)
-        .eq("role", "parent");
-      const parentIds = ((parentProfiles as { id: string }[] | null) ?? []).map((p) => p.id);
-      const otherIds = recipientIds.filter((id) => !parentIds.includes(id));
-      if (otherIds.length > 0) {
-        // Write via the notify_recipients RPC (migration 0027):
-        // direct notification inserts are admin-only under RLS.
+      const recipientIds = (ids as string[] | null) ?? [];
+      if (recipientIds.length > 0) {
         const { data: nCount, error: nErr } = await supabase.rpc("notify_recipients", {
           p_school_id: input.schoolId,
-          p_recipient_ids: otherIds,
+          p_recipient_ids: recipientIds,
           p_kind: "news",
           p_title: `New school news: ${title}`,
           p_body: body.slice(0, 120),
           p_link: "/news",
         });
         if (nErr) notifyError = nErr.message;
-        else notified += typeof nCount === "number" ? nCount : otherIds.length;
-      }
-      if (parentIds.length > 0) {
-        const res = await notifyParentsDigestAware({
-          schoolId: input.schoolId,
-          parentProfileIds: parentIds,
-          kind: "news",
-          title: `New school news: ${title}`,
-          body: body.slice(0, 120),
-          link: "/news",
-        });
-        if (res.error) notifyError = res.error;
-        notified += res.notified + res.queued;
+        else notified = typeof nCount === "number" ? nCount : recipientIds.length;
       }
     }
   } catch (e) {
@@ -259,6 +211,33 @@ export async function deleteNews(item: SchoolNewsItem): Promise<{ ok: boolean; e
     }
   }
   return { ok: true };
+}
+
+/** News items this user has already read (migration 0045). */
+export async function fetchNewsReadIds(
+  profileId: string,
+  newsIds: string[],
+): Promise<string[]> {
+  if (!profileId || newsIds.length === 0) return [];
+  const { data } = await supabase
+    .from("news_reads")
+    .select("news_id")
+    .eq("profile_id", profileId)
+    .in("news_id", newsIds);
+  return ((data as { news_id: string }[] | null) ?? []).map((r) => r.news_id);
+}
+
+/** Mark news items read for this user (migration 0045). */
+export async function markNewsAsRead(
+  profileId: string,
+  newsIds: string[],
+): Promise<{ ok: boolean; error?: string }> {
+  if (!profileId || newsIds.length === 0) return { ok: true };
+  const { error } = await supabase.from("news_reads").upsert(
+    newsIds.map((newsId) => ({ news_id: newsId, profile_id: profileId })),
+    { onConflict: "news_id,profile_id" },
+  );
+  return error ? { ok: false, error: error.message } : { ok: true };
 }
 
 export { LOGO_ACCEPT_ATTR };
