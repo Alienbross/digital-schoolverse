@@ -11,6 +11,8 @@ import {
   deleteNews,
   fetchAllNews,
   fetchNewsForUser,
+  fetchNewsReadIds,
+  markNewsAsRead,
   uploadNewsImage,
   type NewsAudience,
   type SchoolNewsItem,
@@ -51,6 +53,10 @@ export default function NewsSection({
   const [msg, setMsg] = useState("");
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  // View mode only: which news items this user has already read
+  // (migration 0045), so the page can say how many are still unread.
+  const [readIds, setReadIds] = useState<Set<string>>(new Set());
+  const [markingRead, setMarkingRead] = useState(false);
 
   const load = async () => {
     if (!schoolId) return;
@@ -90,13 +96,32 @@ export default function NewsSection({
         ];
       }
     }
-    setItems(await fetchNewsForUser(schoolId, profile, childIds));
+    const items = await fetchNewsForUser(schoolId, profile, childIds);
+    setItems(items);
+    if (profile?.id) {
+      setReadIds(new Set(await fetchNewsReadIds(profile.id, items.map((i) => i.id))));
+    }
   };
 
   useEffect(() => {
     if (!authLoading && schoolId) load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authLoading, schoolId, mode, profile?.role, profile?.parent_id]);
+  }, [authLoading, schoolId, mode, profile?.role, profile?.parent_id, profile?.id]);
+
+  /** View mode: mark every unread item read. */
+  const markAllRead = async () => {
+    if (!profile?.id) return;
+    const unreadIds = items.filter((i) => !readIds.has(i.id)).map((i) => i.id);
+    if (unreadIds.length === 0) return;
+    setMarkingRead(true);
+    const res = await markNewsAsRead(profile.id, unreadIds);
+    setMarkingRead(false);
+    if (!res.ok) {
+      setMsg(res.error ?? "Could not mark the news as read.");
+      return;
+    }
+    setReadIds(new Set(items.map((i) => i.id)));
+  };
 
   const toggleClass = (id: string) => {
     setPickedClasses((prev) =>
@@ -184,6 +209,31 @@ export default function NewsSection({
         sub="News and adverts from your school - posted by the school admin."
       />
       {msg && <p className="mb-4 text-sm font-medium text-royal">{msg}</p>}
+
+      {mode === "view" && items.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3">
+          {items.some((i) => !readIds.has(i.id)) ? (
+            <p className="text-sm font-semibold text-royal">
+              You have {items.filter((i) => !readIds.has(i.id)).length} news item
+              {items.filter((i) => !readIds.has(i.id)).length === 1 ? "" : "s"} to read.
+            </p>
+          ) : (
+            <p className="text-sm font-semibold text-royal">
+              You are all caught up - no unread news.
+            </p>
+          )}
+          {items.some((i) => !readIds.has(i.id)) && (
+            <button
+              type="button"
+              className="rounded-lg bg-royal px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
+              onClick={markAllRead}
+              disabled={markingRead}
+            >
+              {markingRead ? "Marking…" : "Mark all as read"}
+            </button>
+          )}
+        </div>
+      )}
 
       {mode === "admin" && (
         <Card>
@@ -291,7 +341,14 @@ export default function NewsSection({
                     className="mb-3 max-h-64 w-full rounded-lg object-cover"
                   />
                 )}
-                <h3 className="font-semibold">{item.title}</h3>
+                <h3 className="font-semibold">
+                  {item.title}
+                  {mode === "view" && !readIds.has(item.id) && (
+                    <span className="ml-2 rounded-full bg-royal px-2 py-0.5 text-xs font-bold text-white">
+                      New
+                    </span>
+                  )}
+                </h3>
                 <p className="mt-1 whitespace-pre-wrap text-sm">{item.body}</p>
                 <p className="mt-2 text-xs text-slate-500">
                   {new Date(item.created_at).toLocaleDateString()} ·{" "}
