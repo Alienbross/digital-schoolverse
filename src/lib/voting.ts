@@ -133,7 +133,7 @@ export async function fetchClassIdsForUser(
       .from("parent_children")
       .select("students(class_id)")
       .eq("parent_id", user.parent_id)
-      .eq("status", "Active");
+      .eq("status", "Approved");
     const rows = (data as { students: { class_id: string | null } | null }[] | null) ?? [];
     return rows
       .map((r) => r.students?.class_id)
@@ -366,10 +366,14 @@ export type CreateVoteInput = {
   options: { name: string; imageUrl: string | null }[];
 };
 
-/** Create a vote with its options (admin only - enforced by RLS). */
+/** Create a vote with its options (admin only - enforced by RLS),
+ *  then notify everyone eligible straight away (kind 'vote', link
+ *  '/votes') - a vote is time-bound, so it is never held for the
+ *  weekly digest. The fan-out is best-effort: if it fails, the vote
+ *  still exists and the error is returned as notifyError. */
 export async function createVote(
   input: CreateVoteInput,
-): Promise<Result<{ voteId: string }>> {
+): Promise<Result<{ voteId: string; notifyError?: string }>> {
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -414,7 +418,40 @@ export async function createVote(
   if (optionsError) {
     return { ok: false, error: `Vote created, but its options did not save: ${optionsError.message}` };
   }
-  return { ok: true, data: { voteId } };
+
+  // Notify everyone eligible, straight away. Recipients resolve
+  // server-side (migration 0045), so this never depends on a
+  // client-side profiles read.
+  let notifyError: string | undefined;
+  try {
+    const { data: ids, error: rpcErr } = await supabase.rpc(
+      "audience_profile_ids",
+      {
+        p_school_id: input.schoolId,
+        p_audience: input.audienceType,
+        p_class_ids: input.classId ? [input.classId] : [],
+      },
+    );
+    if (rpcErr) {
+      notifyError = rpcErr.message;
+    } else {
+      const recipientIds = (ids as string[] | null) ?? [];
+      if (recipientIds.length > 0) {
+        const { error: nErr } = await supabase.rpc("notify_recipients", {
+          p_school_id: input.schoolId,
+          p_recipient_ids: recipientIds,
+          p_kind: "vote",
+          p_title: `New vote: ${input.title.trim()}`,
+          p_body: (input.question?.trim() || input.title.trim()).slice(0, 120),
+          p_link: "/votes",
+        });
+        if (nErr) notifyError = nErr.message;
+      }
+    }
+  } catch (e) {
+    notifyError = e instanceof Error ? e.message : "unknown error";
+  }
+  return { ok: true, data: { voteId, notifyError } };
 }
 
 /** Close a vote (admin only - enforced by RLS). Results show after this. */
