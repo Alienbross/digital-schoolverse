@@ -45,7 +45,7 @@ declare c text;
 begin
   select conname into c from pg_constraint
     where conrelid = 'public.profiles'::regclass and contype = 'c'
-      and pg_get_constraintdef(oid) like '%school_id is not null%';
+      and lower(pg_get_constraintdef(oid)) like '%school_id is not null%';
   if c is not null then
     execute format('alter table public.profiles drop constraint %I', c);
   end if;
