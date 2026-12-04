@@ -243,3 +243,4 @@ Without env vars the app still builds and runs, but shows a
 <!-- trigger: light UI polish (CSS-only animations) -->
 
 <!-- Trigger redeploy: notifications panel fix -->
+<!-- Trigger redeploy: Gemini AI switch -->
