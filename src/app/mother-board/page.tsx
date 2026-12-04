@@ -27,8 +27,17 @@ export default function MotherBoardOverview() {
     (async () => {
       const { data: s } = await supabase.from("schools").select("*").order("created_at");
       setSchools((s as School[]) ?? []);
-      const { count: lc } = await supabase.from("profiles").select("*", { count: "exact", head: true });
-      setLogins(lc ?? 0);
+      // The direct profiles count reads 0 for the owner even though
+      // profile rows exist (see migration 0044), so count server-side.
+      // If the function has not been run live yet, fall back to the
+      // direct count instead of failing the page.
+      const { data: lc, error: lcError } = await supabase.rpc("mother_board_logins_count");
+      if (!lcError && typeof lc === "number") {
+        setLogins(lc);
+      } else {
+        const { count: lcDirect } = await supabase.from("profiles").select("*", { count: "exact", head: true });
+        setLogins(lcDirect ?? 0);
+      }
       const { count: pi } = await supabase
         .from("invites")
         .select("*", { count: "exact", head: true })
