@@ -40,10 +40,10 @@ export function validateLogoFile(file: File): string | null {
 
 /** Upload (or replace) a school's logo. Returns the public URL on success.
  *  The logo's dominant colour is read from the file first (client-side
- *  canvas sampling): it is saved as logo_color, and - unless the admin
- *  has set a manual colour - also becomes the portal primary colour.
- *  When no colour can be read, the portal keeps Royal Blue and the
- *  returned note says so. */
+ *  canvas sampling) and saved as logo_color only - the portal primary
+ *  colour is never changed by a logo upload: only the platform owner
+ *  on the Mother Board can change it. When no colour can be read, the
+ *  portal keeps its current colour. */
 export async function uploadSchoolLogo(
   schoolId: string,
   file: File,
@@ -79,23 +79,10 @@ export async function uploadSchoolLogo(
     data: { publicUrl },
   } = supabase.storage.from(LOGO_BUCKET).getPublicUrl(path);
 
-  // A manual portal colour is never overwritten by a logo upload.
-  const { data: current } = await supabase
-    .from("schools")
-    .select("primary_color_source")
-    .eq("id", schoolId)
-    .maybeSingle();
-  const manual = (current as { primary_color_source?: string | null } | null)
-    ?.primary_color_source === "manual";
-
-  const colourUpdate =
-    extracted && !manual
-      ? { logo_color: extracted, primary_color: extracted, primary_color_source: "logo" }
-      : extracted
-        ? { logo_color: extracted }
-        : !manual
-          ? { logo_color: null, primary_color: null, primary_color_source: null }
-          : { logo_color: null };
+  // The portal primary colour is owner-only: a logo upload only
+  // records the logo's own colour (logo_color), never primary_color
+  // or primary_color_source, so the school keeps its current colour.
+  const colourUpdate = extracted ? { logo_color: extracted } : { logo_color: null };
   const { error: saveError } = await supabase
     .from("schools")
     .update({ logo_url: publicUrl, ...colourUpdate })
@@ -115,7 +102,7 @@ export async function uploadSchoolLogo(
       url: publicUrl,
       color: null,
       colorNote:
-        "Logo saved, but its colour could not be saved yet - the portal keeps Royal Blue.",
+        "Logo saved, but its colour could not be saved yet - the portal keeps its current colour.",
     };
   }
 
@@ -124,16 +111,14 @@ export async function uploadSchoolLogo(
     url: publicUrl,
     color: extracted,
     colorNote: extracted
-      ? manual
-        ? "Logo saved - the portal keeps your chosen colour."
-        : `Logo saved - the portal now uses ${extracted} from your logo.`
-      : "Logo saved - no clear colour could be read from it, so the portal keeps Royal Blue.",
+      ? "Logo saved - the portal keeps its current colour. Only the platform owner can change it."
+      : "Logo saved - no clear colour could be read from it, so the portal keeps its current colour.",
   };
 }
 
 /** Delete a school's logo file and clear `schools.logo_url`. A logo
- *  colour is cleared too, and a logo-derived portal colour falls back
- *  to Royal Blue; a manual colour is kept. */
+ *  colour is cleared too; the portal primary colour is never touched
+ *  here - only the platform owner on the Mother Board can change it. */
 export async function removeSchoolLogo(
   schoolId: string,
 ): Promise<{ error?: string }> {
@@ -147,20 +132,9 @@ export async function removeSchoolLogo(
     const { error } = await supabase.storage.from(LOGO_BUCKET).remove(paths);
     if (error) return { error: `Could not delete logo file: ${error.message}` };
   }
-  const { data: current } = await supabase
-    .from("schools")
-    .select("primary_color_source")
-    .eq("id", schoolId)
-    .maybeSingle();
-  const manual = (current as { primary_color_source?: string | null } | null)
-    ?.primary_color_source === "manual";
   const { error } = await supabase
     .from("schools")
-    .update(
-      manual
-        ? { logo_url: null, logo_color: null }
-        : { logo_url: null, logo_color: null, primary_color: null, primary_color_source: null },
-    )
+    .update({ logo_url: null, logo_color: null })
     .eq("id", schoolId);
   if (error) {
     // Migration 0010 not run yet: still clear the logo itself.
