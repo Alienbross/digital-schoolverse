@@ -250,3 +250,4 @@ Without env vars the app still builds and runs, but shows a
 <!-- Trigger redeploy: admin colour control removed -->
 
 <!-- Trigger redeploy: stale logo note fix -->
+<!-- Trigger redeploy: news and vote notifications fix -->
