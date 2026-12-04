@@ -73,6 +73,53 @@ export async function fetchNewsForUser(
   return rows.filter((item) => canSeeNews(item, profile, childClassIds));
 }
 
+/** The classes of a parent's linked children, for matching
+ *  parents_of_classes news. */
+export async function fetchParentChildClassIds(
+  parentId: string | null,
+): Promise<string[]> {
+  if (!parentId) return [];
+  const { data: links } = await supabase
+    .from("parent_children")
+    .select("student_id")
+    .eq("parent_id", parentId)
+    .eq("status", "Approved");
+  const studentIds = ((links as { student_id: string }[] | null) ?? []).map(
+    (l) => l.student_id,
+  );
+  if (studentIds.length === 0) return [];
+  const { data: pupils } = await supabase
+    .from("students")
+    .select("id, class_id")
+    .in("id", studentIds);
+  return [
+    ...new Set(
+      ((pupils as { class_id: string | null }[] | null) ?? [])
+        .map((p) => p.class_id)
+        .filter((c): c is string => !!c),
+    ),
+  ];
+}
+
+/** One news item this user may see, for the detail page. Returns
+ *  null when it does not exist or is not meant for this user. */
+export async function fetchNewsItemForUser(
+  schoolId: string,
+  newsId: string,
+  profile: NewsProfile | null,
+  childClassIds: string[],
+): Promise<SchoolNewsItem | null> {
+  const { data } = await supabase
+    .from("school_news")
+    .select("*")
+    .eq("school_id", schoolId)
+    .eq("id", newsId)
+    .maybeSingle();
+  const item = data as SchoolNewsItem | null;
+  if (!item) return null;
+  return canSeeNews(item, profile, childClassIds) ? item : null;
+}
+
 /** All published news in a school, newest first (admin list). */
 export async function fetchAllNews(schoolId: string): Promise<SchoolNewsItem[]> {
   const { data } = await supabase
@@ -184,7 +231,9 @@ export async function createNews(input: CreateNewsInput): Promise<{
           p_kind: "news",
           p_title: `New school news: ${title}`,
           p_body: body.slice(0, 120),
-          p_link: "/news",
+          // Straight to the news detail page (the bell prefixes the
+          // school path), so the reader lands on the item itself.
+          p_link: `/news/${newsId}`,
         });
         if (nErr) notifyError = nErr.message;
         else notified = typeof nCount === "number" ? nCount : recipientIds.length;
