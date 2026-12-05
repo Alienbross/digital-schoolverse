@@ -631,7 +631,7 @@ export default function ParentWorkspace() {
         (isPending ? (
           <LockedNotice what="AI Parent Helper" />
         ) : (
-          me && <ParentHelperSection schoolId={schoolId ?? ""} children={children} term={term} />
+          me && <ParentHelperSection schoolId={schoolId ?? ""} schoolSlug={base.replace(/^\//, "")} children={children} term={term} />
         ))}
 
       {tab === "questionnaire" &&
@@ -801,9 +801,10 @@ function FeesSection({
 // ---------------------------------------------------------------- AI Parent Helper
 
 function ParentHelperSection({
-  schoolId, children, term,
+  schoolId, schoolSlug, children, term,
 }: {
   schoolId: string;
+  schoolSlug: string;
   children: ChildData[];
   term: Term | null;
 }) {
@@ -876,7 +877,7 @@ function ParentHelperSection({
     <div className="grid gap-4 md:grid-cols-2">
       <Card>
         <div className="mb-1 flex items-center gap-2">
-          <AiAvatar schoolId={schoolId} size={40} className={busy ? "dsv-avatar-bob" : ""} />
+          <AiAvatar schoolId={schoolId} schoolSlug={schoolSlug} size={40} className={busy ? "dsv-avatar-bob" : ""} />
           <h2 className="font-semibold">AI Parent Helper</h2>
           {busy && <AiTypingDots />}
         </div>
