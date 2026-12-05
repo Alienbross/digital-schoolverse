@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
+import { useWorkspaceBase } from "@/lib/slug";
 import { AiAvatar, AiTypingDots } from "@/components/ai-avatar";
 import {
   AI_LIVE_DRAFT_PREFIX,
@@ -46,6 +47,7 @@ type ComplaintRow = {
  *  on screen with a Copy button - nothing is sent or saved by the AI. */
 export default function AdminAi() {
   const { schoolId } = useAuth();
+  const base = useWorkspaceBase();
   const [tool, setTool] = useState<Tool>("announcement");
   const [topic, setTopic] = useState("");
   const [audience, setAudience] = useState("Everybody");
@@ -197,7 +199,7 @@ export default function AdminAi() {
     <div className="space-y-4">
       <Card>
         <div className="mb-1 flex items-center gap-2">
-          <AiAvatar schoolId={schoolId} size={40} className={busy ? "dsv-avatar-bob" : ""} />
+          <AiAvatar schoolId={schoolId} schoolSlug={base.replace(/^\//, "")} size={40} className={busy ? "dsv-avatar-bob" : ""} />
           <h2 className="font-semibold">AI Assistant</h2>
           {busy && <AiTypingDots />}
         </div>
