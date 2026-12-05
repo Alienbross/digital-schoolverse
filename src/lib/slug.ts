@@ -90,6 +90,8 @@ export type SchoolBySlug = {
   // Portal primary colour (migration 0010). Null = default Royal Blue.
   primary_color?: string | null;
   logo_color?: string | null;
+  // Per-school AI avatar (migration 0043, exposed by 0048).
+  ai_avatar?: string | null;
 };
 
 /** Resolve a path slug to a school (public RPC from migration 0004).
