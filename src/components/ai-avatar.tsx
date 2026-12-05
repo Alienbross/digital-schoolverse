@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { fetchSchoolBySlug } from "@/lib/slug";
 import { AI_AVATARS, aiAvatarSrc, type AiAvatarId } from "@/lib/ai-avatar";
 
 /** The AI assistant's small avatar image, by stored value. Falls
@@ -28,22 +29,37 @@ export function AiAvatarImage({
 }
 
 /** A school's AI avatar, loaded from its school row. Used wherever
- *  the AI assistant appears in a school's portal. */
+ *  the AI assistant appears in a school's portal.
+ *
+ *  The slug lookup runs first: the public school_by_slug RPC is
+ *  SECURITY DEFINER and needs no profile school_id, so the avatar
+ *  loads for every role. The direct schools read (RLS: id =
+ *  my_school_id()) silently returns nothing when the signed-in
+ *  profile has no school_id set, which left teachers seeing the
+ *  generic robot instead of their school's avatar - that read is
+ *  now only the fallback for pages with no slug. */
 export function AiAvatar({
   schoolId,
+  schoolSlug,
   size = 40,
   className = "",
 }: {
   schoolId: string | null | undefined;
+  schoolSlug?: string | null;
   size?: number;
   className?: string;
 }) {
   const [value, setValue] = useState<string | null>(null);
   useEffect(() => {
-    if (!schoolId) return;
     let live = true;
     const loadAvatar = async () => {
       try {
+        if (schoolSlug) {
+          const school = await fetchSchoolBySlug(schoolSlug);
+          if (live) setValue(school?.ai_avatar ?? null);
+          return;
+        }
+        if (!schoolId) return;
         const { data } = await supabase
           .from("schools")
           .select("ai_avatar")
@@ -58,7 +74,7 @@ export function AiAvatar({
     return () => {
       live = false;
     };
-  }, [schoolId]);
+  }, [schoolId, schoolSlug]);
   return <AiAvatarImage value={value} size={size} className={className} />;
 }
 
