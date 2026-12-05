@@ -63,7 +63,6 @@ const MANAGER_NAV = [
 const TEACHER_NAV = [
   { href: "/teacher", label: "Teacher workspace" },
   { href: "/teacher?tab=ai", label: "AI Teacher Assistant" },
-  { href: "/games", label: "Games" },
   { href: "/votes", label: "Voting" },
   { href: "/news", label: "School News" },
   { href: "/teacher-profiles", label: "Teacher Profiles" },
