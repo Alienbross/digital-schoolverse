@@ -29,7 +29,7 @@ const BASIC = [
 /** Premium - paid. */
 const PREMIUM = [
   "Full AI assistant for teachers, parents, students and admin",
-  "Student games (numbers, words, current affairs)",
+  "Student games (Maths, English and current affairs quizzes)",
   "Weekly and monthly summaries to parents",
 ];
 
@@ -108,7 +108,7 @@ function SingleFeatureSwitches({ school }: { school: School }) {
             aria-label="Student games"
           />
           <span>
-            <strong>Student games</strong> - numbers, words and current affairs
+            <strong>Student games</strong> - Maths, English and current affairs quizzes
             {included ? " (included in your plan)" : ""}
           </span>
         </li>
