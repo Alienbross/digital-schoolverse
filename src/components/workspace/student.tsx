@@ -448,7 +448,7 @@ export default function StudentWorkspace() {
       )}
 
       {tab === "tutor" && me && (
-        <StudyTutorSection schoolId={schoolId ?? ""} studentId={me.id} subjects={subjects} />
+        <StudyTutorSection schoolId={schoolId ?? ""} schoolSlug={base.replace(/^\//, "")} studentId={me.id} subjects={subjects} />
       )}
 
       {tab === "help" && me && (
@@ -486,9 +486,10 @@ export default function StudentWorkspace() {
 // "questions" kind on POST /api/ai. The backend route is unchanged.
 
 function StudyTutorSection({
-  schoolId, studentId, subjects,
+  schoolId, schoolSlug, studentId, subjects,
 }: {
   schoolId: string;
+  schoolSlug: string;
   studentId: string;
   subjects: Subject[];
 }) {
@@ -562,7 +563,7 @@ function StudyTutorSection({
     <div className="grid gap-4 md:grid-cols-2">
       <Card>
         <div className="mb-1 flex items-center gap-2">
-          <AiAvatar schoolId={schoolId} size={40} className={busy ? "dsv-avatar-bob" : ""} />
+          <AiAvatar schoolId={schoolId} schoolSlug={schoolSlug} size={40} className={busy ? "dsv-avatar-bob" : ""} />
           <h2 className="font-semibold">AI Study Tutor</h2>
           {busy && <AiTypingDots />}
         </div>
