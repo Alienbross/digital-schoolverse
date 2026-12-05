@@ -255,3 +255,5 @@ Without env vars the app still builds and runs, but shows a
 <!-- Trigger redeploy: favicon layout, vote results, news detail pages -->
 
 <!-- Trigger redeploy: manager accounts, school login on Control, admin AI -->
+
+<!-- Trigger redeploy: games worlds + AI avatar slug lookup -->
