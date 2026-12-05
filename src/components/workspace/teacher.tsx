@@ -578,6 +578,7 @@ export default function TeacherWorkspace() {
       {tab === "ai" && !isPending && (
         <AiAssistantSection
           schoolId={schoolId ?? ""}
+          schoolSlug={base.replace(/^\//, "")}
           myClasses={myClasses}
           subjectsOf={subjectsOf}
           pupilsOf={pupilsOf}
@@ -1422,9 +1423,10 @@ function ComplaintList({
 // ---------------------------------------------------------------- AI assistant
 
 function AiAssistantSection({
-  schoolId, myClasses, subjectsOf, pupilsOf, term, subjectName, className,
+  schoolId, schoolSlug, myClasses, subjectsOf, pupilsOf, term, subjectName, className,
 }: {
   schoolId: string;
+  schoolSlug: string;
   myClasses: ClassRow[];
   subjectsOf: (classId: string) => Subject[];
   pupilsOf: (classId: string) => Student[];
@@ -1575,7 +1577,7 @@ function AiAssistantSection({
     <div className="space-y-4">
       <Card>
         <div className="mb-1 flex items-center gap-2">
-          <AiAvatar schoolId={schoolId} size={40} className={busy ? "dsv-avatar-bob" : ""} />
+          <AiAvatar schoolId={schoolId} schoolSlug={schoolSlug} size={40} className={busy ? "dsv-avatar-bob" : ""} />
           <h2 className="font-semibold">AI Teacher Assistant</h2>
           {busy && <AiTypingDots />}
         </div>
