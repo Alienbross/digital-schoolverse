@@ -257,3 +257,4 @@ Without env vars the app still builds and runs, but shows a
 <!-- Trigger redeploy: manager accounts, school login on Control, admin AI -->
 
 <!-- Trigger redeploy: games worlds + AI avatar slug lookup -->
+<!-- trigger 0050 -->
