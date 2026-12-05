@@ -1,50 +1,153 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { btnCls, Card, ConfigBanner, inputCls, labelCls, PageHeader } from "@/components/ui";
 import {
-  AFFAIRS_BANK,
   GAME_MODE_LABELS,
+  dailySubject,
   isWeekend,
   loadGameMode,
   loadPupilGameModes,
-  makeNumberQuestions,
+  makeDailyQuestions,
+  makeMathsQuestions,
   pickAffairs,
-  pickWords,
+  pickEnglish,
   pupilGamesOpen,
   saveGameMode,
   schoolGamesOpen,
-  scramble,
+  todayKey,
+  type DailySubject,
   type GameMode,
+  type QuizQuestion,
 } from "@/lib/games";
 
-type GameTab = "numbers" | "words" | "affairs";
+type WorldId = "maths" | "english" | "affairs";
 
-const GAME_TABS: { id: GameTab; label: string }[] = [
-  { id: "numbers", label: "Numbers" },
-  { id: "words", label: "Words" },
-  { id: "affairs", label: "Current Affairs" },
+const WORLDS: { id: WorldId; label: string; tagline: string }[] = [
+  { id: "maths", label: "Maths World", tagline: "Add, subtract and multiply - quick thinking wins." },
+  { id: "english", label: "English World", tagline: "Grammar, words, spelling and meaning." },
+  { id: "affairs", label: "Current Affairs World", tagline: "Nigeria and the world - what is happening around you." },
 ];
 
-/** Games are for pupils, parents and teachers. They are a premium
- *  feature: they open only when the school is on Premium or Diamond,
- *  or when games are switched on singly for the school. On top of
- *  that plan gate they open on Saturday and Sunday by default; a
- *  parent can open them for their own child on weekdays too, or
- *  block them even on weekends. The school admin and the platform
- *  owner do not play. */
+const WORLD_LABEL: Record<WorldId, string> = {
+  maths: "Maths",
+  english: "English",
+  affairs: "Current Affairs",
+};
+
+// ---------------------------------------------------------------- progress
+//
+// Personal progress (levels, badges, stars) lives on the device, so
+// games stay fast and work offline. Round scores are also saved to
+// the game_scores table (migration 0049) for the class leaderboard.
+
+type SubjectProgress = {
+  points: number;
+  stars: number;
+  rounds: number;
+  bestScore: number;
+  bestStreak: number;
+};
+
+type Progress = {
+  maths: SubjectProgress;
+  english: SubjectProgress;
+  affairs: SubjectProgress;
+  dailyDone: string[];
+};
+
+const EMPTY_SUBJECT: SubjectProgress = { points: 0, stars: 0, rounds: 0, bestScore: 0, bestStreak: 0 };
+
+function emptyProgress(): Progress {
+  return { maths: { ...EMPTY_SUBJECT }, english: { ...EMPTY_SUBJECT }, affairs: { ...EMPTY_SUBJECT }, dailyDone: [] };
+}
+
+function progressKey(schoolId: string, profileId: string): string {
+  return `dsv-games-${schoolId}-${profileId}`;
+}
+
+function loadProgress(schoolId: string, profileId: string): Progress {
+  try {
+    const raw = localStorage.getItem(progressKey(schoolId, profileId));
+    if (!raw) return emptyProgress();
+    const parsed = JSON.parse(raw) as Partial<Progress>;
+    return {
+      maths: { ...EMPTY_SUBJECT, ...(parsed.maths ?? {}) },
+      english: { ...EMPTY_SUBJECT, ...(parsed.english ?? {}) },
+      affairs: { ...EMPTY_SUBJECT, ...(parsed.affairs ?? {}) },
+      dailyDone: Array.isArray(parsed.dailyDone) ? parsed.dailyDone : [],
+    };
+  } catch {
+    return emptyProgress();
+  }
+}
+
+function saveProgress(schoolId: string, profileId: string, progress: Progress) {
+  try {
+    localStorage.setItem(progressKey(schoolId, profileId), JSON.stringify(progress));
+  } catch {
+    /* storage full or blocked - the round still counts on screen */
+  }
+}
+
+/** 150 points per level. */
+export function levelFor(points: number): number {
+  return 1 + Math.floor(points / 150);
+}
+
+export function badgeFor(level: number): string {
+  if (level >= 5) return "Champion";
+  if (level >= 3) return "Star";
+  return "Rookie";
+}
+
+function pointsToNextLevel(points: number): number {
+  return levelFor(points) * 150 - points;
+}
+
+/** Stars for a finished round, from correct answers out of 10. */
+export function starsFor(correct: number): number {
+  if (correct >= 9) return 3;
+  if (correct >= 7) return 2;
+  if (correct >= 4) return 1;
+  return 0;
+}
+
+type RoundResult = {
+  world: WorldId;
+  correct: number;
+  answered: number;
+  score: number;
+  stars: number;
+  bestStreak: number;
+  isDaily: boolean;
+};
+
+/** Games are for pupils and parents only - teachers do not play.
+ *  They are a premium feature: they open only when the school is on
+ *  Premium or Diamond, or when games are switched on singly for the
+ *  school. On top of that plan gate they open on Saturday and Sunday
+ *  by default; a parent can open them for their own child on
+ *  weekdays too, or block them even on weekends. The school admin
+ *  and the platform owner do not play either. */
 export default function GamesContent() {
   const { schoolId, profile, loading: authLoading } = useAuth();
-  const [tab, setTab] = useState<GameTab>("numbers");
   const [open, setOpen] = useState<boolean | null>(null);
   const [reason, setReason] = useState("");
+  const [playing, setPlaying] = useState<{ world: WorldId; isDaily: boolean; questions: QuizQuestion[] } | null>(null);
+  const [progress, setProgress] = useState<Progress>(emptyProgress());
+  const [classId, setClassId] = useState<string | null>(null);
+  const [childIds, setChildIds] = useState<string[]>([]);
 
   const role = profile?.role ?? "";
   const isStudent = role === "student";
-  const isBlockedRole = role === "school_admin" || role === "platform_owner";
+  const isParent = role === "parent";
+  const isBlockedRole = role === "school_admin" || role === "platform_owner" || role === "teacher";
   const studentId = profile?.student_id ?? "";
+  const parentId = profile?.parent_id ?? "";
+  const profileId = profile?.id ?? "";
 
   useEffect(() => {
     if (authLoading || !profile) return;
@@ -85,11 +188,87 @@ export default function GamesContent() {
     })();
   }, [authLoading, profile?.role, studentId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Personal progress, per device.
+  useEffect(() => {
+    if (schoolId && profileId) setProgress(loadProgress(schoolId, profileId));
+  }, [schoolId, profileId]);
+
+  // The class the leaderboard shows: the pupil's own class, or a
+  // parent's first child's class.
+  useEffect(() => {
+    if (!schoolId || !profile) return;
+    (async () => {
+      if (isStudent && studentId) {
+        const { data } = await supabase.from("students").select("class_id").eq("id", studentId).maybeSingle();
+        setClassId((data as { class_id?: string | null } | null)?.class_id ?? null);
+        setChildIds([studentId]);
+        return;
+      }
+      if (isParent && parentId) {
+        const { data } = await supabase
+          .from("parent_children")
+          .select("student_id")
+          .eq("parent_id", parentId)
+          .eq("status", "Approved");
+        const ids = ((data as { student_id: string }[] | null) ?? []).map((r) => r.student_id);
+        setChildIds(ids);
+        if (ids[0]) {
+          const { data: st } = await supabase.from("students").select("class_id").eq("id", ids[0]).maybeSingle();
+          setClassId((st as { class_id?: string | null } | null)?.class_id ?? null);
+        }
+      }
+    })();
+  }, [schoolId, profile, isStudent, isParent, studentId, parentId]);
+
+  const startWorld = (world: WorldId) => {
+    const make = world === "maths" ? () => makeMathsQuestions(10) : world === "english" ? () => pickEnglish(10) : () => pickAffairs(10);
+    setPlaying({ world, isDaily: false, questions: make() });
+  };
+
+  const startDaily = () => {
+    const daily = makeDailyQuestions();
+    setPlaying({ world: daily.subject, isDaily: true, questions: daily.questions });
+  };
+
+  const finishRound = (result: RoundResult) => {
+    if (!schoolId || !profileId) return;
+    setProgress((prev) => {
+      const before = prev[result.world];
+      const levelBefore = levelFor(before.points);
+      const after: SubjectProgress = {
+        points: before.points + result.score,
+        stars: before.stars + result.stars,
+        rounds: before.rounds + 1,
+        bestScore: Math.max(before.bestScore, result.score),
+        bestStreak: Math.max(before.bestStreak, result.bestStreak),
+      };
+      const next: Progress = {
+        ...prev,
+        [result.world]: after,
+        dailyDone: result.isDaily ? [...new Set([...prev.dailyDone, todayKey()])] : prev.dailyDone,
+      };
+      saveProgress(schoolId, profileId, next);
+      return next;
+    });
+    // Pupils only: the round counts on the class leaderboard.
+    if (isStudent && studentId && schoolId) {
+      void supabase.from("game_scores").insert({
+        school_id: schoolId,
+        student_id: studentId,
+        subject: result.world,
+        score: result.score,
+        correct: result.correct,
+        stars: result.stars,
+        is_daily: result.isDaily,
+      });
+    }
+  };
+
   if (authLoading || open === null) {
     return (
       <div>
         <ConfigBanner />
-        <PageHeader title="Games" sub="Numbers, words and current affairs - learn while you play." />
+        <PageHeader title="Games" sub="Three game worlds - Maths, English and Current Affairs. Climb levels, earn stars and badges." />
         <p className="text-sm text-slate-500">Loading…</p>
       </div>
     );
@@ -99,13 +278,13 @@ export default function GamesContent() {
     return (
       <div>
         <ConfigBanner />
-        <PageHeader title="Games" sub="Numbers, words and current affairs - learn while you play." />
+        <PageHeader title="Games" sub="Three game worlds - Maths, English and Current Affairs. Climb levels, earn stars and badges." />
         <Card>
           {reason === "role" ? (
             <>
               <h2 className="mb-1 font-semibold">Games are not for this account</h2>
               <p className="text-sm text-slate-600">
-                Games are for pupils, parents and teachers. The school admin
+                Games are for pupils and parents. Teachers, the school admin
                 and the platform owner do not play.
               </p>
             </>
@@ -148,27 +327,104 @@ export default function GamesContent() {
     );
   }
 
+  if (playing) {
+    const world = WORLDS.find((w) => w.id === playing.world) ?? WORLDS[0];
+    return (
+      <div>
+        <ConfigBanner />
+        <button
+          type="button"
+          onClick={() => setPlaying(null)}
+          className="mb-3 text-sm font-semibold text-royal"
+        >
+          {"< Back to games"}
+        </button>
+        <QuizRound
+          title={playing.isDaily ? `Daily Challenge - ${WORLD_LABEL[playing.world]}` : world.label}
+          world={playing.world}
+          questions={playing.questions}
+          isDaily={playing.isDaily}
+          onFinish={(result) => finishRound(result)}
+          onExit={() => setPlaying(null)}
+        />
+      </div>
+    );
+  }
+
+  const today = todayKey();
+  const dailyDone = progress.dailyDone.includes(today);
+  const todayWorld = dailySubject();
+  const totalPoints = progress.maths.points + progress.english.points + progress.affairs.points;
+  const totalStars = progress.maths.stars + progress.english.stars + progress.affairs.stars;
+
   return (
     <div>
       <ConfigBanner />
       <PageHeader
         title="Games"
-        sub="Numbers, words and current affairs - short games that build you up and make screen time better."
+        sub="Three game worlds - answer right, climb levels, earn stars and badges. A round is 10 questions and takes about two minutes."
       />
-      <div className="mb-4 flex flex-wrap gap-2">
-        {GAME_TABS.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`rounded-full px-3 py-1.5 text-sm font-semibold ${tab === t.id ? "bg-royal text-white" : "border border-line bg-white text-slate-600"}`}
-          >
-            {t.label}
+      <p className="mb-4 text-sm text-slate-600">
+        {totalPoints} points in total · {totalStars} stars earned
+      </p>
+
+      {/* Daily challenge */}
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-semibold">Daily Challenge - {WORLD_LABEL[todayWorld]}</h2>
+            <p className="text-sm text-slate-500">
+              {dailyDone
+                ? "Done for today - come back tomorrow for a new one."
+                : "One round, the same questions for everyone today. Finish it for 20 bonus points."}
+            </p>
+          </div>
+          <button className={btnCls} onClick={startDaily} disabled={dailyDone}>
+            {dailyDone ? "Done today" : "Play today's challenge"}
           </button>
-        ))}
+        </div>
+      </Card>
+
+      {/* Worlds */}
+      <div className="mt-4 grid gap-3 md:grid-cols-3">
+        {WORLDS.map((w) => {
+          const p = progress[w.id];
+          const level = levelFor(p.points);
+          return (
+            <Card key={w.id}>
+              <h2 className="font-semibold">{w.label}</h2>
+              <p className="mb-3 text-sm text-slate-500">{w.tagline}</p>
+              <p className="text-sm">
+                <span className="font-bold text-royal">Level {level}</span>
+                {" · "}
+                <span className="font-semibold">{badgeFor(level)} badge</span>
+              </p>
+              <p className="text-sm text-slate-500">
+                {p.points} points · {p.stars} stars · {p.rounds} round{p.rounds === 1 ? "" : "s"}
+                {p.bestScore > 0 ? ` · Best ${p.bestScore}` : ""}
+              </p>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-mist">
+                <div
+                  className="h-full rounded-full bg-royal"
+                  style={{ width: `${Math.min(100, ((p.points % 150) / 150) * 100)}%` }}
+                />
+              </div>
+              <p className="mt-1 text-xs text-slate-500">{pointsToNextLevel(p.points)} points to Level {level + 1}</p>
+              <button className={`${btnCls} mt-3 w-full`} onClick={() => startWorld(w.id)}>
+                Play
+              </button>
+            </Card>
+          );
+        })}
       </div>
-      {tab === "numbers" && <NumbersGame />}
-      {tab === "words" && <WordsGame />}
-      {tab === "affairs" && <AffairsGame />}
+
+      {/* Class leaderboard */}
+      {schoolId && classId && (
+        <div className="mt-4">
+          <Leaderboard schoolId={schoolId} classId={classId} childIds={childIds} />
+        </div>
+      )}
+
       <p className="mt-4 text-xs text-slate-400">
         Games are for learning and fun. They do not change your grades.
       </p>
@@ -176,188 +432,84 @@ export default function GamesContent() {
   );
 }
 
-// ---------------------------------------------------------------- numbers
+// ---------------------------------------------------------------- round
 
-function NumbersGame() {
-  const [questions, setQuestions] = useState(() => makeNumberQuestions(10));
-  const [index, setIndex] = useState(0);
-  const [answer, setAnswer] = useState("");
-  const [score, setScore] = useState(0);
-  const [feedback, setFeedback] = useState("");
-  const [done, setDone] = useState(false);
-
-  const q = questions[index];
-  const playAgain = () => {
-    setQuestions(makeNumberQuestions(10));
-    setIndex(0);
-    setAnswer("");
-    setScore(0);
-    setFeedback("");
-    setDone(false);
-  };
-
-  const check = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!q || answer.trim() === "") return;
-    const correct = Number(answer.trim()) === q.answer;
-    const nextScore = score + (correct ? 1 : 0);
-    setScore(nextScore);
-    setFeedback(correct ? "Correct - well done!" : `Not quite - the answer is ${q.answer}.`);
-    if (index + 1 >= questions.length) {
-      setDone(true);
-    } else {
-      setIndex(index + 1);
-      setAnswer("");
-    }
-  };
-
-  return (
-    <Card>
-      <h2 className="mb-1 font-semibold">Numbers - mental maths</h2>
-      <p className="mb-3 text-sm text-slate-500">10 questions. Add, subtract and multiply - no calculator.</p>
-      {done ? (
-        <div>
-          <p className="text-3xl font-bold text-royal">{score} / {questions.length}</p>
-          <p className="mt-1 text-sm text-slate-600">
-            {score === questions.length
-              ? "Perfect round - brilliant work!"
-              : score >= 7
-                ? "Great work - nearly there."
-                : "Good try - play again and beat your score."}
-          </p>
-          {feedback && <p className="mt-2 text-sm font-medium text-royal">{feedback}</p>}
-          <button className={`${btnCls} mt-4`} onClick={playAgain}>Play again</button>
-        </div>
-      ) : (
-        <form onSubmit={check} className="space-y-3">
-          <p className="text-sm text-slate-500">Question {index + 1} of {questions.length} · Score {score}</p>
-          <p className="text-2xl font-bold">{q.text}</p>
-          <div>
-            <label className={labelCls}>Your answer</label>
-            <input
-              className={`${inputCls} max-w-xs`}
-              type="number"
-              inputMode="numeric"
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-              autoFocus
-            />
-          </div>
-          <button className={btnCls}>Check</button>
-          {feedback && <p className="text-sm font-medium text-royal">{feedback}</p>}
-        </form>
-      )}
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------- words
-
-function WordsGame() {
-  const [words, setWords] = useState(() => pickWords(10));
-  const [index, setIndex] = useState(0);
-  const [answer, setAnswer] = useState("");
-  const [score, setScore] = useState(0);
-  const [feedback, setFeedback] = useState("");
-  const [done, setDone] = useState(false);
-
-  const word = words[index];
-  // Scramble once per word, not on every keystroke while typing.
-  const scrambled = useMemo(() => (word ? scramble(word) : ""), [word]);
-  const playAgain = () => {
-    setWords(pickWords(10));
-    setIndex(0);
-    setAnswer("");
-    setScore(0);
-    setFeedback("");
-    setDone(false);
-  };
-
-  const check = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!word || answer.trim() === "") return;
-    const correct = answer.trim().toLowerCase() === word;
-    const nextScore = score + (correct ? 1 : 0);
-    setScore(nextScore);
-    setFeedback(correct ? "Correct - well done!" : `Not quite - the word is ${word}.`);
-    if (index + 1 >= words.length) {
-      setDone(true);
-    } else {
-      setIndex(index + 1);
-      setAnswer("");
-    }
-  };
-
-  return (
-    <Card>
-      <h2 className="mb-1 font-semibold">Words - unscramble it</h2>
-      <p className="mb-3 text-sm text-slate-500">10 words. Look at the mixed-up letters and type the real word.</p>
-      {done ? (
-        <div>
-          <p className="text-3xl font-bold text-royal">{score} / {words.length}</p>
-          <p className="mt-1 text-sm text-slate-600">
-            {score === words.length
-              ? "Perfect round - brilliant work!"
-              : score >= 7
-                ? "Great work - nearly there."
-                : "Good try - play again and beat your score."}
-          </p>
-          {feedback && <p className="mt-2 text-sm font-medium text-royal">{feedback}</p>}
-          <button className={`${btnCls} mt-4`} onClick={playAgain}>Play again</button>
-        </div>
-      ) : (
-        <form onSubmit={check} className="space-y-3">
-          <p className="text-sm text-slate-500">Word {index + 1} of {words.length} · Score {score}</p>
-          <p className="text-2xl font-bold tracking-widest">{scrambled.toUpperCase()}</p>
-          <div>
-            <label className={labelCls}>Your answer</label>
-            <input
-              className={`${inputCls} max-w-xs`}
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-              autoFocus
-              placeholder="Type the word"
-            />
-          </div>
-          <button className={btnCls}>Check</button>
-          {feedback && <p className="text-sm font-medium text-royal">{feedback}</p>}
-        </form>
-      )}
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------- current affairs
-
-function AffairsGame() {
-  const [questions, setQuestions] = useState(() => pickAffairs(10));
+/** One round: 10 questions, one at a time, four options each. Tap an
+ *  option and the correct answer lights up straight away, then the
+ *  next question. 3 hearts - a wrong answer costs one, and the round
+ *  ends when they run out. A right answer is 10 points, plus a speed
+ *  bonus (5 within 5 seconds, 2 within 10). A streak flame grows
+ *  with consecutive correct answers. */
+function QuizRound({
+  title,
+  world,
+  questions,
+  isDaily,
+  onFinish,
+  onExit,
+}: {
+  title: string;
+  world: WorldId;
+  questions: QuizQuestion[];
+  isDaily: boolean;
+  onFinish: (result: RoundResult) => void;
+  onExit: () => void;
+}) {
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
+  const [hearts, setHearts] = useState(3);
   const [score, setScore] = useState(0);
+  const [correct, setCorrect] = useState(0);
+  const [streak, setStreak] = useState(0);
+  const [bestStreak, setBestStreak] = useState(0);
   const [feedback, setFeedback] = useState("");
   const [done, setDone] = useState(false);
+  const questionStart = useRef(Date.now());
 
   const q = questions[index];
-  const playAgain = () => {
-    setQuestions(pickAffairs(10));
-    setIndex(0);
-    setPicked(null);
-    setScore(0);
-    setFeedback("");
-    setDone(false);
-  };
+
+  useEffect(() => {
+    questionStart.current = Date.now();
+  }, [index]);
 
   const choose = (i: number) => {
     if (picked !== null || !q) return;
     setPicked(i);
-    const correct = i === q.answer;
-    setScore(score + (correct ? 1 : 0));
-    setFeedback(correct ? "Correct - well done!" : `Not quite - the answer is ${q.options[q.answer]}.`);
+    const elapsed = (Date.now() - questionStart.current) / 1000;
+    const right = i === q.answer;
+    if (right) {
+      const bonus = elapsed <= 5 ? 5 : elapsed <= 10 ? 2 : 0;
+      setScore((s) => s + 10 + bonus);
+      setCorrect((c) => c + 1);
+      const nextStreak = streak + 1;
+      setStreak(nextStreak);
+      setBestStreak((b) => Math.max(b, nextStreak));
+      setFeedback(bonus > 0 ? `Correct - well done! +${10 + bonus} points (fast answer).` : "Correct - well done! +10 points.");
+    } else {
+      setHearts((h) => h - 1);
+      setStreak(0);
+      setFeedback(`Not quite - the answer is ${q.options[q.answer]}. You lost a heart.`);
+    }
+  };
+
+  const finish = () => {
+    const answered = index + 1;
+    const stars = starsFor(correct);
+    setDone(true);
+    onFinish({
+      world,
+      correct,
+      answered,
+      score: score + (isDaily ? 20 : 0),
+      stars,
+      bestStreak,
+      isDaily,
+    });
   };
 
   const next = () => {
-    if (index + 1 >= questions.length) {
-      setDone(true);
+    if (hearts <= 0 || index + 1 >= questions.length) {
+      finish();
     } else {
       setIndex(index + 1);
       setPicked(null);
@@ -365,62 +517,184 @@ function AffairsGame() {
     }
   };
 
+  if (done) {
+    const stars = starsFor(correct);
+    return (
+      <Card>
+        <h2 className="mb-1 font-semibold">{hearts <= 0 ? "Out of hearts!" : "Round complete!"}</h2>
+        <p className="mb-2 text-3xl font-bold" aria-label={`${stars} of 3 stars`}>
+          {"★".repeat(stars)}
+          <span className="text-slate-300">{"★".repeat(3 - stars)}</span>
+        </p>
+        <p className="text-sm text-slate-600">
+          {correct} correct out of {index + 1} answered · {score + (isDaily ? 20 : 0)} points
+          {isDaily ? " (includes 20 daily bonus)" : ""}
+          {bestStreak >= 3 ? ` · Best streak ${bestStreak} in a row` : ""}
+        </p>
+        <p className="mt-1 text-sm text-slate-600">
+          {stars === 3
+            ? "Three stars - brilliant round!"
+            : stars === 2
+              ? "Two stars - great work."
+              : stars === 1
+                ? "One star - keep playing to climb."
+                : "No stars this time - play again and beat it."}
+        </p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button className={btnCls} onClick={onExit}>Back to games</button>
+        </div>
+      </Card>
+    );
+  }
+
+  if (!q) {
+    return (
+      <Card>
+        <p className="text-sm text-slate-500">No questions yet.</p>
+        <button className={`${btnCls} mt-3`} onClick={onExit}>Back to games</button>
+      </Card>
+    );
+  }
+
   return (
     <Card>
-      <h2 className="mb-1 font-semibold">Current Affairs - quiz</h2>
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">{title}</h2>
+        <p className="text-sm" aria-label={`${hearts} hearts left`}>
+          {[0, 1, 2].map((i) => (
+            <span key={i} className={i < hearts ? "text-red-500" : "text-slate-300"}>♥ </span>
+          ))}
+        </p>
+      </div>
       <p className="mb-3 text-sm text-slate-500">
-        10 questions about Nigeria and the world. Starter questions - your
-        school can update this set later.
+        Question {index + 1} of {questions.length} · {score} points
+        {streak >= 2 ? (
+          <span className="ml-2 font-semibold text-orange-500">🔥 Streak x{streak}</span>
+        ) : null}
       </p>
-      {done ? (
-        <div>
-          <p className="text-3xl font-bold text-royal">{score} / {questions.length}</p>
-          <p className="mt-1 text-sm text-slate-600">
-            {score === questions.length
-              ? "Perfect round - brilliant work!"
-              : score >= 7
-                ? "Great work - nearly there."
-                : "Good try - play again and beat your score."}
-          </p>
-          {feedback && <p className="mt-2 text-sm font-medium text-royal">{feedback}</p>}
-          <button className={`${btnCls} mt-4`} onClick={playAgain}>Play again</button>
-        </div>
-      ) : q ? (
-        <div className="space-y-3">
-          <p className="text-sm text-slate-500">Question {index + 1} of {questions.length} · Score {score}</p>
-          <p className="font-semibold">{q.question}</p>
-          <div className="space-y-2">
-            {q.options.map((opt, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => choose(i)}
-                disabled={picked !== null}
-                className={`block w-full rounded-lg px-3 py-2 text-left text-sm font-medium ${
-                  picked === null
-                    ? "border border-line bg-white hover:bg-mist"
-                    : i === q.answer
-                      ? "border border-green-600 bg-green-50 text-green-800"
-                      : i === picked
-                        ? "border border-red-400 bg-red-50 text-red-700"
-                        : "border border-line bg-white opacity-60"
-                }`}
-              >
-                {opt}
-              </button>
-            ))}
-          </div>
-          {picked !== null && (
-            <>
-              <p className="text-sm font-medium text-royal">{feedback}</p>
-              <button className={btnCls} onClick={next}>
-                {index + 1 >= questions.length ? "See my score" : "Next question"}
-              </button>
-            </>
-          )}
-        </div>
+      <p className="font-semibold">{q.question}</p>
+      <div className="mt-3 space-y-2">
+        {q.options.map((opt, i) => (
+          <button
+            key={i}
+            type="button"
+            onClick={() => choose(i)}
+            disabled={picked !== null}
+            className={`block w-full rounded-lg px-3 py-2 text-left text-sm font-medium ${
+              picked === null
+                ? "border border-line bg-white hover:bg-mist"
+                : i === q.answer
+                  ? "border border-green-600 bg-green-50 text-green-800"
+                  : i === picked
+                    ? "border border-red-400 bg-red-50 text-red-700"
+                    : "border border-line bg-white opacity-60"
+            }`}
+          >
+            {opt}
+          </button>
+        ))}
+      </div>
+      {picked !== null && (
+        <>
+          <p className="mt-3 text-sm font-medium text-royal">{feedback}</p>
+          <button className={`${btnCls} mt-3`} onClick={next}>
+            {hearts <= 0 || index + 1 >= questions.length ? "See my result" : "Next question"}
+          </button>
+        </>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------- leaderboard
+
+/** The class leaderboard: best round score per pupil in the class,
+ *  per subject. Pupils see where they stand; parents see their
+ *  child's class. */
+function Leaderboard({
+  schoolId,
+  classId,
+  childIds,
+}: {
+  schoolId: string;
+  classId: string;
+  childIds: string[];
+}) {
+  const [subject, setSubject] = useState<WorldId>("maths");
+  const [rows, setRows] = useState<{ studentId: string; name: string; score: number; stars: number }[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      setLoaded(false);
+      const [{ data: scores }, { data: pupils }] = await Promise.all([
+        supabase
+          .from("game_scores")
+          .select("student_id, score, stars")
+          .eq("school_id", schoolId)
+          .eq("subject", subject)
+          .order("score", { ascending: false })
+          .limit(100),
+        supabase.from("students").select("id, first_name, last_name").eq("class_id", classId),
+      ]);
+      if (!alive) return;
+      const names = new Map(((pupils as { id: string; first_name: string; last_name: string }[] | null) ?? []).map((p) => [p.id, `${p.first_name} ${p.last_name}`]));
+      const best = new Map<string, { score: number; stars: number }>();
+      for (const r of (scores as { student_id: string; score: number; stars: number }[] | null) ?? []) {
+        if (!names.has(r.student_id)) continue;
+        const cur = best.get(r.student_id);
+        if (!cur || r.score > cur.score) best.set(r.student_id, { score: r.score, stars: r.stars });
+      }
+      const list = [...best.entries()]
+        .map(([studentId, v]) => ({ studentId, name: names.get(studentId) ?? "", score: v.score, stars: v.stars }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 5);
+      setRows(list);
+      setLoaded(true);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [schoolId, classId, subject]);
+
+  return (
+    <Card>
+      <h2 className="mb-1 font-semibold">Class leaderboard</h2>
+      <p className="mb-3 text-sm text-slate-500">Best round score in your class - top 5.</p>
+      <div className="mb-3 flex flex-wrap gap-2">
+        {(Object.keys(WORLD_LABEL) as WorldId[]).map((w) => (
+          <button
+            key={w}
+            onClick={() => setSubject(w)}
+            className={`rounded-full px-3 py-1.5 text-sm font-semibold ${subject === w ? "bg-royal text-white" : "border border-line bg-white text-slate-600"}`}
+          >
+            {WORLD_LABEL[w]}
+          </button>
+        ))}
+      </div>
+      {!loaded ? (
+        <p className="text-sm text-slate-500">Loading…</p>
+      ) : rows.length === 0 ? (
+        <p className="text-sm text-slate-500">Nobody in your class has played {WORLD_LABEL[subject]} yet - be the first.</p>
       ) : (
-        <p className="text-sm text-slate-500">No questions yet.</p>
+        <ol className="space-y-1">
+          {rows.map((r, i) => (
+            <li
+              key={r.studentId}
+              className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm ${childIds.includes(r.studentId) ? "bg-royal/10 font-semibold" : "bg-mist"}`}
+            >
+              <span>
+                {i + 1}. {r.name}
+                {childIds.includes(r.studentId) ? " (you)" : ""}
+              </span>
+              <span>
+                {r.score} points · {"★".repeat(r.stars)}
+                <span className="text-slate-300">{"★".repeat(3 - r.stars)}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
       )}
     </Card>
   );
