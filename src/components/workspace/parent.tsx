@@ -28,6 +28,7 @@ import ComplaintWizard from "@/components/workspace/complaint-wizard";
 import { GameAccessControl } from "@/components/workspace/games";
 import { ensureEveningReminders } from "@/lib/homework-reminders";
 import { todayStr } from "@/lib/roles";
+import { fetchMyApprovedChildIds } from "@/lib/parent-identity";
 import { fetchChildBios, type StudentBioFields } from "@/lib/student-bio";
 import { BioFieldsList } from "@/components/workspace/student-bio";
 import {
@@ -153,11 +154,12 @@ export default function ParentWorkspace() {
     (async () => {
       const currentTerm = await fetchCurrentTerm(schoolId);
       setTerm(currentTerm);
-      const { data: links } = await supabase
-        .from("parent_children")
-        .select("student_id")
-        .eq("parent_id", parentId);
-      const ids = ((links as { student_id: string }[] | null) ?? []).map((l) => l.student_id);
+      // Approved children across every parent record belonging to
+      // this login (migration 0051) - the stored pointer alone can
+      // point at a duplicate row while the link sits under the older
+      // one. Pending / Rejected links are not children yet; they
+      // stay visible under "My pupils" below.
+      const ids = await fetchMyApprovedChildIds(parentId);
       if (ids.length === 0) {
         setChildren([]);
         return;
@@ -166,7 +168,7 @@ export default function ParentWorkspace() {
       const pupils = (st as Student[] | null) ?? [];
       // The pupils' bios, as they filled them in themselves
       // (migration 0023) - shown to the parent on each child card.
-      const bios = await fetchChildBios(parentId);
+      const bios = await fetchChildBios(parentId, ids);
       const bioByStudent = new Map(bios.map((b) => [b.studentId, b]));
       const built: ChildData[] = await Promise.all(pupils.map(async (pupil) => {
         const className = classes.find((c) => c.id === pupil.class_id)?.name ?? "-";
