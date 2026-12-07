@@ -21,6 +21,7 @@
 
 import { supabase } from "@/lib/supabase";
 import { EMAIL_NOT_CONFIGURED, requestEmailSend } from "@/lib/email";
+import { fetchParentProfileIds } from "@/lib/parent-identity";
 import type { AbsenceEmailRow, Parent, Student } from "@/lib/types";
 
 export const ABSENCE_EMAIL_QUEUED = "Queued - no live email provider yet";
@@ -281,15 +282,11 @@ export async function queueAbsenceNotices(args: {
 
   // Best-effort in-app notification for linked parents with a login.
   // Ignored on failure (teachers cannot insert here under RLS).
+  // Logins resolve by pointer or by the parent record's email
+  // (migration 0051), so a parent whose profile pointer is wrong
+  // still gets the notice.
   try {
-    const { data: profiles } = await supabase
-      .from("profiles")
-      .select("id, parent_id")
-      .in("parent_id", parentIds);
-    const profileByParent = new Map<string, string>();
-    for (const p of (profiles as { id: string; parent_id: string | null }[] | null) ?? []) {
-      if (p.parent_id) profileByParent.set(p.parent_id, p.id);
-    }
+    const profileByParent = await fetchParentProfileIds(parentIds);
     const notes: Record<string, unknown>[] = [];
     for (const m of marked) {
       const pupilName = `${m.student.first_name} ${m.student.last_name}`;
