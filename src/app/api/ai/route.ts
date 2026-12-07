@@ -3,9 +3,13 @@
 //
 // The Google Gemini API key lives only here, on the server, in the
 // GEMINI_API_KEY env var - it is never sent to the browser. The free
-// tier of Gemini is enough for a school pilot. Model: gemini-2.0-flash,
-// called through the Generative Language REST API with fetch - no new
-// dependency.
+// tier of Gemini is enough for a school pilot. Model: gemini-3.8-flash
+// (current stable Flash, free tier), called through the Generative
+// Language REST API with fetch - no new dependency. If Google ever
+// stops serving that model, gemini-3.6-flash is tried next: the old
+// model gemini-2.0-flash was shut down on 1 June 2026 and every call
+// to it failed, which is why the AI silently fell back to demo drafts
+// from the day the key was added.
 //
 // Behaviour:
 // - No key configured: { demo: true }. The UI then uses its existing
@@ -15,7 +19,10 @@
 //   already collects is sent - class, subject, topic, and the
 //   scores/attendance facts the screen already shows - nothing extra.
 // - Provider error: a 502 with a plain message. The UI falls back to the
-//   template draft. Provider error bodies are never forwarded.
+//   template draft. Provider error bodies are never forwarded to the
+//   browser, but the failure (model, HTTP status, provider error code)
+//   is logged server-side, so a dead model or a bad key shows up in the
+//   Vercel runtime logs instead of failing silently.
 //
 // The caller must be signed in: the route verifies the Supabase access
 // token from the Authorization header, so the endpoint cannot be used
@@ -64,8 +71,12 @@ const SYSTEM_PROMPTS: Record<AiKind, string> = {
 
 const MAX_PROMPT_CHARS = 4000;
 const MAX_CONTEXT_CHARS = 2000;
-const GEMINI_MODEL = "gemini-2.0-flash";
-const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+// Current stable Flash model (free tier). gemini-3.6-flash is the
+// fallback, tried only when the primary model answers 404 (retired).
+const GEMINI_MODEL = "gemini-3.8-flash";
+const GEMINI_FALLBACK_MODEL = "gemini-3.6-flash";
+const geminiEndpoint = (model: string) =>
+  `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
 export async function GET() {
   // Per request: whether a key is set can change without a redeploy of
@@ -120,44 +131,67 @@ export async function POST(request: Request) {
     );
   }
 
-  let res: Response;
-  try {
-    res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: SYSTEM_PROMPTS[kind] }],
-        },
-        contents: [
+  const requestBody = JSON.stringify({
+    systemInstruction: {
+      parts: [{ text: SYSTEM_PROMPTS[kind] }],
+    },
+    contents: [
+      {
+        parts: [
           {
-            parts: [
-              {
-                text: context
-                  ? `${prompt}\n\nFacts to use:\n${context}`
-                  : prompt,
-              },
-            ],
+            text: context
+              ? `${prompt}\n\nFacts to use:\n${context}`
+              : prompt,
           },
         ],
-        generationConfig: {
-          temperature: 0.7,
-          maxOutputTokens: 1200,
-        },
-      }),
-    });
-  } catch {
-    return Response.json(
-      {
-        error:
-          "The AI service is unavailable right now - the demo draft was used instead.",
       },
-      { status: 502 },
-    );
+    ],
+    generationConfig: {
+      temperature: 0.7,
+      maxOutputTokens: 1200,
+    },
+  });
+
+  // A model Google retires answers 404, so the old code failed every
+  // call and swallowed the reason. Try the primary model, fall back
+  // to the older stable Flash only on a 404, and log every failure
+  // (model, HTTP status, provider error code) so it shows in the
+  // Vercel runtime logs. Nothing user-supplied is ever logged.
+  let res: Response | null = null;
+  for (const model of [GEMINI_MODEL, GEMINI_FALLBACK_MODEL]) {
+    try {
+      const attempt = await fetch(
+        `${geminiEndpoint(model)}?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: requestBody,
+        },
+      );
+      if (attempt.ok) {
+        res = attempt;
+        break;
+      }
+      const errJson = (await attempt.json().catch(() => null)) as {
+        error?: { message?: string; status?: string };
+      } | null;
+      console.error("[api/ai] Gemini request failed", {
+        model,
+        status: attempt.status,
+        code: errJson?.error?.status ?? null,
+        message: (errJson?.error?.message ?? "").slice(0, 200),
+      });
+      // Only a missing model is worth retrying with the fallback.
+      if (attempt.status !== 404) break;
+    } catch (err) {
+      console.error("[api/ai] Gemini request threw", {
+        model,
+        message: err instanceof Error ? err.message.slice(0, 200) : "unknown",
+      });
+      break;
+    }
   }
-  if (!res.ok) {
+  if (!res) {
     return Response.json(
       {
         error:
