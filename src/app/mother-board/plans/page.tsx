@@ -10,10 +10,12 @@ const PLANS = ["Basic", "Premium", "Diamond"] as const;
 export default function MotherBoardPlans() {
   const [schools, setSchools] = useState<School[]>([]);
   const [msg, setMsg] = useState("");
+  const [loading, setLoading] = useState(true);
 
   const load = async () => {
     const { data } = await supabase.from("schools").select("*").order("name");
     setSchools((data as School[]) ?? []);
+    setLoading(false);
   };
 
   useEffect(() => {
@@ -47,7 +49,7 @@ export default function MotherBoardPlans() {
     const list = schools.filter((s) => s.plan === plan);
     return (
       <Card>
-        <h2 className="mb-1 font-semibold">{plan} ({list.length})</h2>
+        <h2 className="mb-1 font-semibold">{plan} ({loading ? "…" : list.length})</h2>
         <p className="mb-3 text-xs text-slate-500">{note}</p>
         <ul className="space-y-2 text-sm">
           {list.map((s) => {
@@ -90,7 +92,8 @@ export default function MotherBoardPlans() {
               </li>
             );
           })}
-          {list.length === 0 && <li className="text-slate-400">None.</li>}
+          {loading && <li className="text-slate-400">Loading…</li>}
+          {!loading && list.length === 0 && <li className="text-slate-400">None.</li>}
         </ul>
       </Card>
     );
