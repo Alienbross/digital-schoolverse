@@ -50,6 +50,10 @@ export async function requestAiDraft(input: {
   try {
     const { data } = await supabase.auth.getSession();
     const token = data.session?.access_token;
+    // Bounded at 60 seconds: the server chain takes at most ~47
+    // seconds (3 attempts x 15s plus waits), so this only fires if
+    // something stalls - and the button must never sit on
+    // "Drafting..." for 100+ seconds again.
     const res = await fetch("/api/ai", {
       method: "POST",
       headers: {
@@ -57,6 +61,7 @@ export async function requestAiDraft(input: {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify(input),
+      signal: AbortSignal.timeout(60000),
     });
     const json = (await res.json().catch(() => null)) as {
       demo?: boolean;
