@@ -25,6 +25,7 @@ export default function MotherBoardSchools() {
   const { user } = useAuth();
   const [schools, setSchools] = useState<School[]>([]);
   const [counts, setCounts] = useState<Record<string, Counts>>({});
+  const [loading, setLoading] = useState(true);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
@@ -77,6 +78,7 @@ export default function MotherBoardSchools() {
       if (!bySchool[row.school_id]) bySchool[row.school_id] = row;
     }
     setAdminInvites(bySchool);
+    setLoading(false);
   };
 
   useEffect(() => {
@@ -341,7 +343,7 @@ export default function MotherBoardSchools() {
 
         <div className="md:col-span-2">
           <Card>
-            <h2 className="mb-3 font-semibold">All schools ({schools.length})</h2>
+            <h2 className="mb-3 font-semibold">All schools ({loading ? "…" : schools.length})</h2>
             <ul className="space-y-3 text-sm">
               {schools.map((s) => {
                 const c = counts[s.id];
@@ -439,7 +441,8 @@ export default function MotherBoardSchools() {
                   </li>
                 );
               })}
-              {schools.length === 0 && <li className="text-slate-400">No schools yet.</li>}
+              {loading && <li className="text-slate-400">Loading schools…</li>}
+              {!loading && schools.length === 0 && <li className="text-slate-400">No schools yet.</li>}
             </ul>
           </Card>
         </div>
