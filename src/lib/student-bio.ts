@@ -142,16 +142,21 @@ export async function saveStudentBio(
 }
 
 /** Load the bios of a parent's linked children (Approved links only -
- *  the same rule as the student profile share). Read-only. */
-export async function fetchChildBios(parentId: string): Promise<ChildBio[]> {
-  const { data: links } = await supabase
-    .from("parent_children")
-    .select("student_id")
-    .eq("parent_id", parentId)
-    .eq("status", "Approved");
-  const studentIds = ((links as { student_id: string }[] | null) ?? []).map(
-    (l) => l.student_id
-  );
+ *  the same rule as the student profile share). Read-only. When the
+ *  child's ids are already known (migration 0051 resolution), pass
+ *  them in and the links lookup is skipped. */
+export async function fetchChildBios(parentId: string, knownStudentIds?: string[]): Promise<ChildBio[]> {
+  let studentIds = knownStudentIds ?? [];
+  if (!knownStudentIds) {
+    const { data: links } = await supabase
+      .from("parent_children")
+      .select("student_id")
+      .eq("parent_id", parentId)
+      .eq("status", "Approved");
+    studentIds = ((links as { student_id: string }[] | null) ?? []).map(
+      (l) => l.student_id
+    );
+  }
   if (studentIds.length === 0) return [];
   const { data: students } = await supabase
     .from("students")
