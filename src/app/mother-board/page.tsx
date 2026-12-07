@@ -22,10 +22,12 @@ export default function MotherBoardOverview() {
   const [pendingInvites, setPendingInvites] = useState(0);
   const [urgent, setUrgent] = useState<ComplaintRow[]>([]);
   const [openComplaints, setOpenComplaints] = useState(0);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     (async () => {
-      const { data: s } = await supabase.from("schools").select("*").order("created_at");
+      try {
+        const { data: s } = await supabase.from("schools").select("*").order("created_at");
       setSchools((s as School[]) ?? []);
       // The direct profiles count reads 0 for the owner even though
       // profile rows exist (see migration 0044), so count server-side.
@@ -56,6 +58,9 @@ export default function MotherBoardOverview() {
         .order("created_at", { ascending: false })
         .limit(5);
       setUrgent((u as ComplaintRow[]) ?? []);
+      } finally {
+        setLoading(false);
+      }
     })();
   }, []);
 
@@ -63,13 +68,24 @@ export default function MotherBoardOverview() {
     schools.find((s) => s.id === id)?.name ?? "-";
   const active = schools.filter((s) => s.status === "Active").length;
   const paid = schools.filter((s) => s.plan === "Premium" || s.plan === "Diamond").length;
+  // Nobody is paying yet: Paystack is not connected and every paid-tier
+  // school is still on Trial, so say that plainly instead of "Paid plans".
+  const trialPaid = schools.filter(
+    (s) => (s.plan === "Premium" || s.plan === "Diamond") && s.status === "Trial",
+  ).length;
+  const paidSub =
+    paid === 0
+      ? "no school on a paid tier yet"
+      : trialPaid === paid
+        ? `${paid} on a paid tier - all on Trial`
+        : `${paid} on a paid tier - ${trialPaid} on Trial`;
 
   const stats = [
     { label: "Schools", value: schools.length, sub: `${active} active`, href: "/mother-board/schools" },
     { label: "Logins", value: logins, sub: "admins, teachers, students, parents", href: "/mother-board/logins" },
     { label: "Pending invites", value: pendingInvites, sub: "waiting to be accepted", href: "/mother-board/invites" },
     { label: "Open complaints", value: openComplaints, sub: "across all schools", href: "/mother-board/support" },
-    { label: "Paid plans", value: paid, sub: `of ${schools.length} schools`, href: "/mother-board/plans" },
+    { label: "Premium / Diamond plans", value: paid, sub: paidSub, href: "/mother-board/plans" },
   ];
 
   return (
@@ -103,7 +119,10 @@ export default function MotherBoardOverview() {
                 </Link>
               </li>
             ))}
-            {schools.length === 0 && (
+            {loading && (
+              <li className="text-slate-400">Loading schools…</li>
+            )}
+            {!loading && schools.length === 0 && (
               <li className="text-slate-400">
                 No schools yet - create the first one on the Schools page.
               </li>
@@ -125,7 +144,10 @@ export default function MotherBoardOverview() {
                 </span>
               </li>
             ))}
-            {urgent.length === 0 && (
+            {loading && (
+              <li className="text-slate-400">Loading complaints…</li>
+            )}
+            {!loading && urgent.length === 0 && (
               <li className="text-slate-400">No urgent complaints open.</li>
             )}
           </ul>
