@@ -24,6 +24,7 @@
 
 import { supabase } from "@/lib/supabase";
 import { notifyParentsDigestAware } from "@/lib/weekly-digest";
+import { fetchParentProfileIds } from "@/lib/parent-identity";
 
 export type HomeworkAssignmentInput = {
   id?: string;
@@ -96,20 +97,14 @@ export async function nextSchoolDay(
 }
 
 /** Map parent ids to their login profile ids, for notification
- *  recipients. Parents with no login profile are skipped. */
+ *  recipients. Parents with no login profile are skipped. Logins
+ *  resolve by pointer or by the parent record's email (migration
+ *  0051), so a parent whose profile pointer is wrong still gets
+ *  the reminder. */
 async function profileIdsByParent(
   parentIds: string[],
 ): Promise<Map<string, string>> {
-  const map = new Map<string, string>();
-  if (parentIds.length === 0) return map;
-  const { data } = await supabase
-    .from("profiles")
-    .select("id, parent_id")
-    .in("parent_id", parentIds);
-  for (const p of (data as { id: string; parent_id: string | null }[] | null) ?? []) {
-    if (p.parent_id) map.set(p.parent_id, p.id);
-  }
-  return map;
+  return fetchParentProfileIds(parentIds);
 }
 
 /** Map pupil ids to their login profile ids. Pupils with no login
