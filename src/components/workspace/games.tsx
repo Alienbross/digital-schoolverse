@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
+import { fetchMyApprovedChildIds } from "@/lib/parent-identity";
 import { btnCls, Card, ConfigBanner, inputCls, labelCls, PageHeader } from "@/components/ui";
 import {
   GAME_MODE_LABELS,
@@ -205,12 +206,9 @@ export default function GamesContent() {
         return;
       }
       if (isParent && parentId) {
-        const { data } = await supabase
-          .from("parent_children")
-          .select("student_id")
-          .eq("parent_id", parentId)
-          .eq("status", "Approved");
-        const ids = ((data as { student_id: string }[] | null) ?? []).map((r) => r.student_id);
+        // Approved children across every parent record belonging
+        // to this login (migration 0051).
+        const ids = await fetchMyApprovedChildIds(parentId);
         setChildIds(ids);
         if (ids[0]) {
           const { data: st } = await supabase.from("students").select("class_id").eq("id", ids[0]).maybeSingle();
