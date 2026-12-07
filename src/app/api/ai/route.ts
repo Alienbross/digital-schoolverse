@@ -3,13 +3,24 @@
 //
 // The Google Gemini API key lives only here, on the server, in the
 // GEMINI_API_KEY env var - it is never sent to the browser. The free
-// tier of Gemini is enough for a school pilot. Model: gemini-3.8-flash
-// (current stable Flash, free tier), called through the Generative
-// Language REST API with fetch - no new dependency. If Google ever
-// stops serving that model, gemini-3.6-flash is tried next: the old
-// model gemini-2.0-flash was shut down on 1 June 2026 and every call
-// to it failed, which is why the AI silently fell back to demo drafts
-// from the day the key was added.
+// tier of Gemini is enough for a school pilot. Models, verified
+// against Google's own models page (ai.google.dev/gemini-api/docs/models,
+// 2026-12-07): gemini-3.8-flash (Stable), gemini-3.6-flash (Stable),
+// gemini-3.5-flash-lite (Stable). All three are called through the
+// Generative Language REST API with fetch - no new dependency.
+//
+// What actually failed live (2026-12-07, Vercel runtime logs):
+// gemini-3.8-flash EXISTS - it answered 503 UNAVAILABLE, "This model
+// is currently experiencing high demand", not 404. The old code only
+// tried the fallback on a 404, so a capacity error gave up at once and
+// the UI fell back to the demo draft. A second failure mode: the fetch
+// had no timeout, so a stalled provider call left the button stuck on
+// "Drafting..." for 100+ seconds. Both are fixed here: the fallback
+// chain runs on every retryable failure (404, 429, 500, 502, 503,
+// 504), every attempt is capped at 15 seconds, and a 429/503 waits
+// one second before the next model, so a busy model falls through to
+// a quieter one instead of failing outright. The old model
+// gemini-2.0-flash was shut down on 1 June 2026 and is not used.
 //
 // Behaviour:
 // - No key configured: { demo: true }. The UI then uses its existing
@@ -71,10 +82,22 @@ const SYSTEM_PROMPTS: Record<AiKind, string> = {
 
 const MAX_PROMPT_CHARS = 4000;
 const MAX_CONTEXT_CHARS = 2000;
-// Current stable Flash model (free tier). gemini-3.6-flash is the
-// fallback, tried only when the primary model answers 404 (retired).
-const GEMINI_MODEL = "gemini-3.8-flash";
-const GEMINI_FALLBACK_MODEL = "gemini-3.6-flash";
+// Model chain, all verified Stable on Google's models page
+// (ai.google.dev/gemini-api/docs/models, checked 2026-12-07).
+// A different model is the fallback because a 503 "high demand"
+// on one model does not mean the others are busy.
+const GEMINI_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+];
+// A status worth trying the next model on. 400/401/403 are key or
+// request problems - retrying another model cannot fix those.
+const RETRYABLE_STATUSES = new Set([404, 429, 500, 502, 503, 504]);
+// One attempt may never hang the request: 15 seconds each, so the
+// whole chain stays under the 60-second client timeout (3 x 15s
+// plus two 1-second waits on 429/503).
+const GEMINI_ATTEMPT_TIMEOUT_MS = 15000;
 const geminiEndpoint = (model: string) =>
   `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
@@ -152,13 +175,17 @@ export async function POST(request: Request) {
     },
   });
 
-  // A model Google retires answers 404, so the old code failed every
-  // call and swallowed the reason. Try the primary model, fall back
-  // to the older stable Flash only on a 404, and log every failure
-  // (model, HTTP status, provider error code) so it shows in the
-  // Vercel runtime logs. Nothing user-supplied is ever logged.
+  // Walk the model chain: a retired model answers 404, a busy one
+  // 503, an overloaded one 429 - all of those are worth trying the
+  // next model on. Every failure (model, HTTP status, provider error
+  // code) is logged, so a dead model or a bad key shows up in the
+  // Vercel runtime logs instead of failing silently. Nothing
+  // user-supplied is ever logged. Each attempt is capped at 15
+  // seconds, so a stalled provider call cannot hang the request.
   let res: Response | null = null;
-  for (const model of [GEMINI_MODEL, GEMINI_FALLBACK_MODEL]) {
+  for (let i = 0; i < GEMINI_MODELS.length; i++) {
+    const model = GEMINI_MODELS[i];
+    const last = i === GEMINI_MODELS.length - 1;
     try {
       const attempt = await fetch(
         `${geminiEndpoint(model)}?key=${encodeURIComponent(apiKey)}`,
@@ -166,6 +193,7 @@ export async function POST(request: Request) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: requestBody,
+          signal: AbortSignal.timeout(GEMINI_ATTEMPT_TIMEOUT_MS),
         },
       );
       if (attempt.ok) {
@@ -181,14 +209,23 @@ export async function POST(request: Request) {
         code: errJson?.error?.status ?? null,
         message: (errJson?.error?.message ?? "").slice(0, 200),
       });
-      // Only a missing model is worth retrying with the fallback.
-      if (attempt.status !== 404) break;
+      if (!RETRYABLE_STATUSES.has(attempt.status)) break;
+      // A busy model may clear in a moment - wait a second before
+      // the next model, but only when there is a next model to try.
+      if (!last && (attempt.status === 429 || attempt.status === 503)) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
     } catch (err) {
+      const timedOut =
+        err instanceof Error && err.name === "TimeoutError";
       console.error("[api/ai] Gemini request threw", {
         model,
+        timedOut,
         message: err instanceof Error ? err.message.slice(0, 200) : "unknown",
       });
-      break;
+      // A stalled call is worth one try on the next model; a config
+      // or network error that is not a timeout is not.
+      if (!timedOut) break;
     }
   }
   if (!res) {
