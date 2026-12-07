@@ -129,17 +129,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .select("*")
       .eq("id", u.id)
       .maybeSingle();
-    if (data) {
-      setProfile(data as Profile);
-      return;
+    let row = (data as Profile | null) ?? null;
+    if (!row) {
+      // Fallback: the direct read can return nothing even when the row
+      // exists. my_profile (migration 0013) is a SECURITY DEFINER
+      // function that returns only the caller's own row, so it fills
+      // the gap without ever exposing another user's profile.
+      const { data: rpcData } = await supabase.rpc("my_profile");
+      const rpcRow = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+      row = (rpcRow as Profile | null) ?? null;
     }
-    // Fallback: the direct read can return nothing even when the row
-    // exists. my_profile (migration 0013) is a SECURITY DEFINER
-    // function that returns only the caller's own row, so it fills
-    // the gap without ever exposing another user's profile.
-    const { data: rpcData } = await supabase.rpc("my_profile");
-    const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
-    setProfile((row as Profile | null) ?? null);
+    // Parents: resolve which parent record is really theirs.
+    // profiles.parent_id is a single pointer with no fallback, and a
+    // login can point at a duplicate parents row while the child's
+    // Approved link sits under the older one (live bug 2026-12-07:
+    // Ngozi Obi). my_parent_id (migration 0051) prefers the record
+    // that actually holds the links, falling back to the row sharing
+    // the login email. When the migration has not run yet the call
+    // fails and the stored value stands, so sign-in never breaks
+    // on this. Every parent view reads profile.parent_id, so fixing
+    // it here fixes the workspace, games, extra lessons, bus,
+    // voting and news in one place.
+    if (row && row.role === "parent") {
+      try {
+        const { data: resolved } = await supabase.rpc("my_parent_id");
+        if (typeof resolved === "string" && resolved) {
+          row = { ...row, parent_id: resolved };
+        }
+      } catch {
+        /* keep the stored parent_id */
+      }
+    }
+    setProfile(row);
   }, []);
 
   const refreshProfile = useCallback(async () => {
