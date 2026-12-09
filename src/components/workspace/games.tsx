@@ -137,6 +137,7 @@ export default function GamesContent() {
   const { schoolId, profile, loading: authLoading } = useAuth();
   const [open, setOpen] = useState<boolean | null>(null);
   const [reason, setReason] = useState("");
+  const [planClosed, setPlanClosed] = useState(false);
   const [playing, setPlaying] = useState<{ world: WorldId; isDaily: boolean; questions: QuizQuestion[] } | null>(null);
   const [progress, setProgress] = useState<Progress>(emptyProgress());
   const [classId, setClassId] = useState<string | null>(null);
@@ -159,6 +160,9 @@ export default function GamesContent() {
     }
     (async () => {
       // Plan gate first: Premium / Diamond, or games switched on singly.
+      // Parents still see their control panel when the gate is closed -
+      // their choices are saved and apply as soon as the school
+      // switches games on - but pupils only see the Premium message.
       if (schoolId) {
         const { data: sch } = await supabase
           .from("schools")
@@ -167,10 +171,24 @@ export default function GamesContent() {
           .maybeSingle();
         const row = sch as { plan?: string | null; feature_games?: boolean | null } | null;
         if (row && !schoolGamesOpen(row.plan, row.feature_games)) {
+          setPlanClosed(true);
+          if (isParent) {
+            setOpen(true);
+            setReason("");
+            return;
+          }
           setOpen(false);
           setReason("plan");
           return;
         }
+      }
+      setPlanClosed(false);
+      // Parents do not play on this page - it is their control panel,
+      // so the weekend rule never locks them out of it.
+      if (isParent) {
+        setOpen(true);
+        setReason("");
+        return;
       }
       if (!isStudent) {
         setOpen(isWeekend());
@@ -266,7 +284,14 @@ export default function GamesContent() {
     return (
       <div>
         <ConfigBanner />
-        <PageHeader title="Games" sub="Three game worlds - Maths, English and Current Affairs. Climb levels, earn stars and badges." />
+        <PageHeader
+          title="Games"
+          sub={
+            isParent
+              ? "Your children's games - who can play, and how they are doing."
+              : "Three game worlds - Maths, English and Current Affairs. Climb levels, earn stars and badges."
+          }
+        />
         <p className="text-sm text-slate-500">Loading…</p>
       </div>
     );
@@ -322,6 +347,18 @@ export default function GamesContent() {
           )}
         </Card>
       </div>
+    );
+  }
+
+  // Parents get the control panel, not the pupil's games page:
+  // their children, who can play, and each child's game scores.
+  if (isParent) {
+    return (
+      <ParentGamesPanel
+        schoolId={schoolId ?? ""}
+        parentId={parentId}
+        planClosed={planClosed}
+      />
     );
   }
 
@@ -698,6 +735,286 @@ function Leaderboard({
   );
 }
 
+// ---------------------------------------------------------------- parent panel
+
+type ChildGamesInfo = {
+  id: string;
+  name: string;
+  className: string;
+};
+
+type GameScoreRow = {
+  student_id: string;
+  subject: string;
+  score: number;
+  correct: number;
+  stars: number;
+  is_daily: boolean;
+  created_at: string;
+};
+
+const MODE_CHOICES: { mode: GameMode; label: string }[] = [
+  { mode: "always", label: "Any day" },
+  { mode: "weekend", label: "Weekends only" },
+  { mode: "blocked", label: "Blocked" },
+];
+
+/** The parent Games page is a control panel, not the pupil's games
+ *  page: every child linked to the parent, a clear Any day /
+ *  Weekends only / Blocked choice per child, and that child's game
+ *  scores from the server. The weekend rule never locks a parent
+ *  out of this page - it is the parent's choice that opens or
+ *  closes weekday play, through the same parent_game_settings the
+ *  workspace control uses. */
+function ParentGamesPanel({
+  schoolId,
+  parentId,
+  planClosed,
+}: {
+  schoolId: string;
+  parentId: string;
+  planClosed: boolean;
+}) {
+  const [children, setChildren] = useState<ChildGamesInfo[]>([]);
+  const [myModes, setMyModes] = useState<Record<string, GameMode>>({});
+  const [canPlay, setCanPlay] = useState<Record<string, boolean>>({});
+  const [scores, setScores] = useState<Record<string, GameScoreRow[]>>({});
+  const [loading, setLoading] = useState(true);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!schoolId || !parentId) return;
+    let alive = true;
+    (async () => {
+      const ids = await fetchMyApprovedChildIds(parentId);
+      if (!alive) return;
+      if (ids.length === 0) {
+        setChildren([]);
+        setLoading(false);
+        return;
+      }
+      const [{ data: pupils }, { data: classes }, { data: rows }] = await Promise.all([
+        supabase.from("students").select("id, first_name, last_name, class_id").in("id", ids),
+        supabase.from("classes").select("id, name").eq("school_id", schoolId),
+        supabase
+          .from("game_scores")
+          .select("student_id, subject, score, correct, stars, is_daily, created_at")
+          .in("student_id", ids)
+          .order("created_at", { ascending: false })
+          .limit(200),
+      ]);
+      if (!alive) return;
+      const classNames = new Map(
+        ((classes as { id: string; name: string }[] | null) ?? []).map((c) => [c.id, c.name]),
+      );
+      const list = (
+        (pupils as { id: string; first_name: string; last_name: string; class_id: string | null }[] | null) ?? []
+      )
+        .map((p) => ({
+          id: p.id,
+          name: `${p.first_name} ${p.last_name}`,
+          className: p.class_id ? classNames.get(p.class_id) ?? "-" : "-",
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      setChildren(list);
+      const byStudent = new Map<string, GameScoreRow[]>();
+      for (const r of (rows as GameScoreRow[] | null) ?? []) {
+        const arr = byStudent.get(r.student_id) ?? [];
+        arr.push(r);
+        byStudent.set(r.student_id, arr);
+      }
+      setScores(Object.fromEntries(byStudent));
+      // My setting per child, plus whether the child can actually
+      // play today - that counts every parent's setting, not just
+      // mine: any parent allowing any day wins, else any blocking wins.
+      const modes: Record<string, GameMode> = {};
+      const open: Record<string, boolean> = {};
+      for (const id of ids) {
+        modes[id] = await loadGameMode(parentId, id);
+        open[id] = pupilGamesOpen(await loadPupilGameModes(id));
+      }
+      if (!alive) return;
+      setMyModes(modes);
+      setCanPlay(open);
+      setLoading(false);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [schoolId, parentId]);
+
+  const changeMode = async (studentId: string, next: GameMode) => {
+    setSavingId(studentId);
+    setError("");
+    const err = await saveGameMode(schoolId, parentId, studentId, next);
+    if (err) {
+      setError(`Could not save: ${err}`);
+      setSavingId(null);
+      return;
+    }
+    setMyModes((m) => ({ ...m, [studentId]: next }));
+    // Re-read every parent's setting for this child, so the Can play
+    // badge counts the other parent's choice too.
+    const open = pupilGamesOpen(await loadPupilGameModes(studentId));
+    setCanPlay((e) => ({ ...e, [studentId]: open }));
+    setSavingId(null);
+  };
+
+  return (
+    <div>
+      <ConfigBanner />
+      <PageHeader
+        title="Games"
+        sub="Choose which of your children can play games, and see how they are doing."
+      />
+      {planClosed && (
+        <div className="mt-4">
+          <Card>
+            <p className="text-sm text-slate-600">
+              Games are switched off for your school right now, so no child
+              can play yet. Your choices below are saved and will apply as
+              soon as the school switches games on.
+            </p>
+          </Card>
+        </div>
+      )}
+      {loading ? (
+        <p className="mt-4 text-sm text-slate-500">Loading…</p>
+      ) : children.length === 0 ? (
+        <div className="mt-4">
+          <Card>
+            <p className="text-sm text-slate-500">
+              No children linked to your account yet. Ask the school admin to
+              link your children under Parents.
+            </p>
+          </Card>
+        </div>
+      ) : (
+        <div className="mt-4 space-y-3">
+          {error && <p className="text-sm font-medium text-red-600">{error}</p>}
+          {children.map((child) => (
+            <ParentChildGamesCard
+              key={child.id}
+              child={child}
+              mode={myModes[child.id] ?? "weekend"}
+              canPlayToday={canPlay[child.id] ?? false}
+              rows={scores[child.id] ?? []}
+              busy={savingId === child.id}
+              onChange={(next) => changeMode(child.id, next)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One child on the parent control panel: the allow choice, a clear
+ *  Can play / Cannot play state, and the child's game scores from
+ *  the server (game_scores). Device progress - levels, badges -
+ *  lives on the child's device, so it is not shown here; what is
+ *  shown is only what the server recorded. */
+function ParentChildGamesCard({
+  child,
+  mode,
+  canPlayToday,
+  rows,
+  busy,
+  onChange,
+}: {
+  child: ChildGamesInfo;
+  mode: GameMode;
+  canPlayToday: boolean;
+  rows: GameScoreRow[];
+  busy: boolean;
+  onChange: (next: GameMode) => void;
+}) {
+  const firstName = child.name.split(" ")[0];
+  return (
+    <Card>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="font-semibold">{child.name}</h2>
+          <p className="text-sm text-slate-500">{child.className}</p>
+        </div>
+        <span
+          className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+            canPlayToday ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"
+          }`}
+        >
+          {canPlayToday ? "Can play" : "Cannot play"}
+        </span>
+      </div>
+
+      <div className="mt-3">
+        <p className={labelCls}>Can {firstName} play games?</p>
+        <div className="flex flex-wrap gap-2" role="group" aria-label={`Games for ${child.name}`}>
+          {MODE_CHOICES.map((c) => (
+            <button
+              key={c.mode}
+              type="button"
+              disabled={busy}
+              onClick={() => onChange(c.mode)}
+              aria-pressed={mode === c.mode}
+              className={`rounded-full px-3 py-1.5 text-sm font-semibold ${
+                mode === c.mode ? "bg-royal text-white" : "border border-line bg-white text-slate-600"
+              }`}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+        <p className="mt-1 text-xs text-slate-500">
+          {mode === "always"
+            ? `${child.name} can play games any day, including weekdays.`
+            : mode === "blocked"
+              ? `Games are blocked for ${child.name}, even on weekends.`
+              : `Games for ${child.name} follow the school rule - weekends only.`}
+        </p>
+      </div>
+
+      <h3 className="mb-2 mt-4 text-sm font-semibold">Game scores</h3>
+      {rows.length === 0 ? (
+        <p className="text-sm text-slate-500">No games played yet.</p>
+      ) : (
+        <>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {WORLDS.map((w) => {
+              const played = rows.filter((r) => r.subject === w.id);
+              const best = played.reduce((m, r) => Math.max(m, r.score), 0);
+              const bestStars = played.reduce((m, r) => Math.max(m, r.stars), 0);
+              return (
+                <p key={w.id} className="rounded-lg bg-mist px-3 py-2 text-sm">
+                  <strong>{WORLD_LABEL[w.id]}</strong>
+                  <br />
+                  {played.length === 0
+                    ? "Not played yet"
+                    : `Best ${best} points · ${"★".repeat(bestStars)} · ${played.length} round${played.length === 1 ? "" : "s"}`}
+                </p>
+              );
+            })}
+          </div>
+          <ul className="mt-2 space-y-1 text-sm">
+            {rows.slice(0, 5).map((r, i) => (
+              <li key={`${r.created_at}-${i}`} className="flex justify-between rounded-lg bg-mist px-3 py-1.5">
+                <span>
+                  {new Date(r.created_at).toLocaleDateString()} · {WORLD_LABEL[r.subject as WorldId] ?? r.subject}
+                  {r.is_daily ? " · Daily challenge" : ""}
+                </span>
+                <strong>
+                  {r.score} points · {r.correct}/10 · {"★".repeat(r.stars)}
+                  <span className="text-slate-300">{"★".repeat(3 - r.stars)}</span>
+                </strong>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Card>
+  );
+}
+
 // ---------------------------------------------------------------- parent control
 
 /** One child's games setting, shown in the parent workspace. The
@@ -738,14 +1055,10 @@ export function GameAccessControl({
       setMsg(`Could not save: ${err}`);
       return;
     }
+    // The text under the control is drawn from the saved mode, so it
+    // still reads right after a reload - it used to stay on the
+    // generic weekend wording whatever was saved.
     setMode(next);
-    setMsg(
-      next === "always"
-        ? `${studentName} can play games any day.`
-        : next === "blocked"
-          ? `Games are blocked for ${studentName}, even on weekends.`
-          : `Games for ${studentName} follow the school rule - weekends only.`,
-    );
   };
 
   return (
@@ -765,10 +1078,13 @@ export function GameAccessControl({
         ))}
       </select>
       <p className="mt-1 text-xs text-slate-500">
-        Games open on Saturday and Sunday. Allow any day to open them on
-        weekdays too, or block them even on weekends.
+        {mode === "always"
+          ? `${studentName} can play games any day.`
+          : mode === "blocked"
+            ? `Games are blocked for ${studentName}, even on weekends.`
+            : `Games for ${studentName} follow the school rule - weekends only.`}
       </p>
-      {msg && <p className="mt-1 text-xs font-medium text-royal">{msg}</p>}
+      {msg && <p className="mt-1 text-xs font-medium text-red-600">{msg}</p>}
     </div>
   );
 }
