@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
@@ -46,6 +47,7 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 type ScoreRow = {
+  subjectId: string | null;
   subject: string;
   test: number | null;
   assignment: number | null;
@@ -60,18 +62,16 @@ export default function StudentWorkspace() {
   const base = useWorkspaceBase();
   const [tab, setTab] = useState<Tab>("subjects");
   // Deep link from the sidebar (e.g. /student?tab=tutor): open that
-  // tab on arrival instead of the default, so the AI tutor is one
+  // tab on arrival and when the sidebar link is clicked while
+  // already on this page, instead of the default, so the AI tutor is one
   // click away rather than the last tab in the row.
+  const searchParams = useSearchParams();
   useEffect(() => {
-    try {
-      const wanted = new URLSearchParams(window.location.search).get("tab");
-      if (wanted && (TABS as { id: string }[]).some((t) => t.id === wanted)) {
-        setTab(wanted as Tab);
-      }
-    } catch {
-      /* no query - keep the default tab */
+    const wanted = searchParams.get("tab");
+    if (wanted && (TABS as { id: string }[]).some((t) => t.id === wanted)) {
+      setTab(wanted as Tab);
     }
-  }, []);
+  }, [searchParams]);
   const [school, setSchool] = useState<{ id: string; name: string; motto: string | null; logo_url: string | null } | null>(null);
   const [students, setStudents] = useState<Student[]>([]);
   const [pickerStudentId, setPickerStudentId] = useState("");
@@ -83,6 +83,9 @@ export default function StudentWorkspace() {
   const [domains, setDomains] = useState<{ affective: DomainRatings; psychomotor: DomainRatings } | null>(null);
   const [att, setAtt] = useState<{ status: string; record_date: string }[]>([]);
   const [homework, setHomework] = useState<{ id: string; title: string; instructions: string | null; due_date: string | null; subject_id: string | null }[]>([]);
+  const [detailLoaded, setDetailLoaded] = useState(false);
+  const [position, setPosition] = useState<number | null>(null);
+  const [positionOf, setPositionOf] = useState<number | null>(null);
 
   const isPreview = profile?.role === "platform_owner" || profile?.role === "school_admin";
   const studentId = profile?.student_id ?? pickerStudentId;
@@ -163,6 +166,7 @@ export default function StudentWorkspace() {
   // Everything about this pupil, once we know who they are.
   useEffect(() => {
     if (!me || !term) return;
+    setDetailLoaded(false);
     (async () => {
       if (me.class_id) {
         const { data: c } = await supabase.from("classes").select("*").eq("id", me.class_id).maybeSingle();
@@ -189,9 +193,10 @@ export default function StudentWorkspace() {
         .select("*, subjects(name)")
         .eq("student_id", me.id)
         .eq("term_id", term.id);
-      const rows = ((sc as { test_score: number | null; assignment_score: number | null; exam_score: number | null; remark: string | null; subjects: { name: string } | null }[] | null) ?? []).map((r) => {
+      const rows = ((sc as { subject_id: string | null; test_score: number | null; assignment_score: number | null; exam_score: number | null; remark: string | null; subjects: { name: string } | null }[] | null) ?? []).map((r) => {
         const total = (r.test_score ?? 0) + (r.assignment_score ?? 0) + (r.exam_score ?? 0);
         return {
+          subjectId: r.subject_id,
           subject: r.subjects?.name ?? "-",
           test: r.test_score,
           assignment: r.assignment_score,
@@ -210,6 +215,32 @@ export default function StudentWorkspace() {
         .eq("term_id", term.id)
         .order("record_date", { ascending: false });
       setAtt((a as typeof att | null) ?? []);
+      // Class position by average, same rule as the teacher view
+      // and the printable report card - My Results used to show
+      // "-" because the position was never worked out here.
+      if (me.class_id) {
+        const classmates = students.filter((s) => s.class_id === me.class_id);
+        const ids = classmates.map((s) => s.id);
+        const { data: allScores } = await supabase
+          .from("score_records")
+          .select("student_id, test_score, assignment_score, exam_score")
+          .eq("term_id", term.id)
+          .in("student_id", ids.length > 0 ? ids : [""]);
+        const totals = new Map<string, { sum: number; n: number }>();
+        for (const r of (allScores as { student_id: string; test_score: number | null; assignment_score: number | null; exam_score: number | null }[] | null) ?? []) {
+          const cur = totals.get(r.student_id) ?? { sum: 0, n: 0 };
+          cur.sum += (r.test_score ?? 0) + (r.assignment_score ?? 0) + (r.exam_score ?? 0);
+          cur.n += 1;
+          totals.set(r.student_id, cur);
+        }
+        const avgs = [...totals.entries()]
+          .map(([id, t]) => ({ id, avg: t.n > 0 ? t.sum / t.n : 0 }))
+          .sort((a, b) => b.avg - a.avg);
+        const idx = avgs.findIndex((a) => a.id === me.id);
+        setPosition(idx >= 0 ? idx + 1 : null);
+        setPositionOf(idx >= 0 ? avgs.length : null);
+      }
+      setDetailLoaded(true);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.id, term?.id]);
@@ -331,7 +362,9 @@ export default function StudentWorkspace() {
       {tab === "subjects" && (
         <Card>
           <h2 className="mb-3 font-semibold">My subjects{cls ? ` - ${cls.name}` : ""}</h2>
-          {subjects.length === 0 ? (
+          {!detailLoaded ? (
+            <p className="text-sm text-slate-500">Loading your subjects…</p>
+          ) : subjects.length === 0 ? (
             <p className="text-sm text-slate-500">No subjects assigned to your class yet.</p>
           ) : (
             <ul className="space-y-2 text-sm">
@@ -340,7 +373,7 @@ export default function StudentWorkspace() {
                   <span><strong>{s.name}</strong>{s.code ? <span className="text-xs text-slate-500"> · {s.code}</span> : null}</span>
                   <span className="text-xs text-slate-500">
                     {(() => {
-                      const row = scores.find((r) => r.subject === s.name);
+                      const row = scores.find((r) => r.subjectId === s.id);
                       return row ? `This term: ${row.total}/100 (${row.grade})` : "No scores yet this term";
                     })()}
                   </span>
@@ -393,8 +426,8 @@ export default function StudentWorkspace() {
                   className={cls?.name ?? "-"}
                   rows={scores}
                   average={average}
-                  position={null}
-                  positionOf={null}
+                  position={position}
+                  positionOf={positionOf}
                   attendancePct={attStats.pct}
                   attendanceText={attStats.total > 0 ? `${attStats.present} of ${attStats.total} days` : "No register days yet"}
                   affective={domains?.affective ?? null}
