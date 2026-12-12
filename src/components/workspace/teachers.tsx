@@ -50,6 +50,7 @@ export default function Teachers() {
   const [grantPermission, setGrantPermission] = useState<string>(TEACHER_PERMISSIONS[0].id);
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState<string[]>([]);
+  const [loaded, setLoaded] = useState(false);
 
   const load = async () => {
     const { data: s } = schoolId
@@ -57,14 +58,17 @@ export default function Teachers() {
       : await supabase.from("schools").select("*").order("created_at").limit(1).single();
     if (!s) return;
     setSchool(s);
-    const { data: t } = await supabase.from("teachers").select("*").eq("school_id", s.id).order("last_name");
+    const [{ data: t }, { data: p }, { data: c }, { data: pk }] = await Promise.all([
+      supabase.from("teachers").select("*").eq("school_id", s.id).order("last_name"),
+      supabase.from("profiles").select("*").eq("school_id", s.id).eq("role", "teacher"),
+      supabase.from("classes").select("*").eq("school_id", s.id).order("name"),
+      supabase.from("teacher_class_picks").select("*").eq("school_id", s.id),
+    ]);
     setTeachers(t ?? []);
-    const { data: p } = await supabase.from("profiles").select("*").eq("school_id", s.id).eq("role", "teacher");
     setProfiles((p as Profile[] | null) ?? []);
-    const { data: c } = await supabase.from("classes").select("*").eq("school_id", s.id).order("name");
     setClasses(c ?? []);
-    const { data: pk } = await supabase.from("teacher_class_picks").select("*").eq("school_id", s.id);
     setPicks((pk as TeacherClassPick[] | null) ?? []);
+    setLoaded(true);
   };
 
   useEffect(() => {
@@ -103,8 +107,15 @@ export default function Teachers() {
     if (!error) load();
   };
 
-  const profileOf = (t: Teacher) => profiles.find((p) => p.teacher_id === t.id);
-  const statusOf = (t: Teacher) => profileOf(t)?.status ?? "No login yet";
+  // Match by teacher record first, then by email: a login created
+  // before the record was linked has no teacher_id yet, and showing
+  // "No login yet" for a teacher who signs in every day is wrong.
+  const profileOf = (t: Teacher) =>
+    profiles.find((p) => p.teacher_id === t.id) ??
+    (t.email
+      ? profiles.find((p) => p.email.toLowerCase() === t.email!.toLowerCase())
+      : undefined);
+  const statusOf = (t: Teacher) => profileOf(t)?.status ?? (loaded ? "No login yet" : "Loading…");
   const classNameOf = (id: string) => classes.find((c) => c.id === id)?.name ?? "-";
   const picksOf = (t: Teacher) => picks.filter((p) => p.teacher_id === t.id);
 
@@ -206,7 +217,7 @@ export default function Teachers() {
           </form>
         </Card>
         <Card>
-          <h2 className="mb-3 font-semibold">Register ({teachers.length})</h2>
+          <h2 className="mb-3 font-semibold">Register ({loaded ? teachers.length : "…"})</h2>
           <p className="mb-3 text-sm text-slate-500">
             Senior staff can approve parent registrations (and see pending
             parents in their workspace). The school admin approves teachers
@@ -360,7 +371,8 @@ export default function Teachers() {
                 </li>
               );
             })}
-            {filtered.length === 0 && <li className="text-slate-400">Nobody matches these filters.</li>}
+            {!loaded && <li className="text-slate-400">Loading staff…</li>}
+            {loaded && filtered.length === 0 && <li className="text-slate-400">Nobody matches these filters.</li>}
           </ul>
         </Card>
       </div>
