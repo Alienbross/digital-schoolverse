@@ -30,6 +30,7 @@ export default function Classes() {
   const [teacherId, setTeacherId] = useState("");
   const [branchName, setBranchName] = useState("");
   const [msg, setMsg] = useState("");
+  const [loaded, setLoaded] = useState(false);
 
   const load = async () => {
     const { data: s } = schoolId
@@ -37,12 +38,15 @@ export default function Classes() {
       : await supabase.from("schools").select("*").order("created_at").limit(1).single();
     if (!s) return;
     setSchool(s);
-    const { data: c } = await supabase.from("classes").select("*").eq("school_id", s.id).order("name");
+    const [{ data: c }, { data: b }, { data: t }] = await Promise.all([
+      supabase.from("classes").select("*").eq("school_id", s.id).order("name"),
+      supabase.from("branches").select("*").eq("school_id", s.id).order("created_at"),
+      supabase.from("teachers").select("*").eq("school_id", s.id).order("last_name"),
+    ]);
     setClasses(c ?? []);
-    const { data: b } = await supabase.from("branches").select("*").eq("school_id", s.id).order("created_at");
     setBranches(b ?? []);
-    const { data: t } = await supabase.from("teachers").select("*").eq("school_id", s.id).order("last_name");
     setTeachers(t ?? []);
+    setLoaded(true);
   };
 
   useEffect(() => {
@@ -132,11 +136,12 @@ export default function Classes() {
             </form>
             <ul className="space-y-1 text-sm">
               {branches.map((b) => <li key={b.id}>{b.name} {b.is_main && <span className="text-xs text-slate-400">(Main)</span>}</li>)}
-              {branches.length === 0 && <li className="text-slate-400">No branches yet - classes use Main branch.</li>}
+              {!loaded && <li className="text-slate-400">Loading branches…</li>}
+              {loaded && branches.length === 0 && <li className="text-slate-400">No branches yet - classes use Main branch.</li>}
             </ul>
           </Card>
           <Card>
-            <h2 className="mb-3 font-semibold">Classes ({classes.length})</h2>
+            <h2 className="mb-3 font-semibold">Classes ({loaded ? classes.length : "…"})</h2>
             <p className="mb-3 text-xs text-slate-500">
               Copy a class registration link and share it with a new pupil
               who is not in the uploaded file - they register straight into
@@ -160,7 +165,8 @@ export default function Classes() {
                   </div>
                 </li>
               ))}
-              {classes.length === 0 && <li className="text-slate-400">No classes yet.</li>}
+              {!loaded && <li className="text-slate-400">Loading classes…</li>}
+              {loaded && classes.length === 0 && <li className="text-slate-400">No classes yet.</li>}
             </ul>
           </Card>
         </div>
