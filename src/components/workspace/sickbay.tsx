@@ -98,7 +98,7 @@ export default function SickbaySection({ schoolId }: { schoolId: string }) {
         sub="Record a sickbay visit, a child sent home, or an emergency - the pupil's linked parents are alerted in-portal and by email when live email is connected."
       />
       <p className="mb-4 text-xs text-slate-500">
-        Parents are alerted in-portal, and by email when live email is connected (Resend). SMS is not connected yet - the SMS plug-in point is in src/lib/sickbay.ts (sendSickbaySms stub).
+        Parents are alerted in the portal straight away, and by email once live email is connected.
       </p>
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
