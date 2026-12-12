@@ -44,7 +44,8 @@ export default function NotificationsBell() {
   const visible = !!user && !!profile;
 
   const load = async () => {
-    const rows = await fetchNotifications();
+    if (!profile?.id) return;
+    const rows = await fetchNotifications(profile.id);
     setNotes(rows);
     setLoaded(true);
   };
