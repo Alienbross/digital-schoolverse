@@ -320,10 +320,16 @@ export async function fetchPendingLinks(
 }
 
 /** The signed-in user's notifications, newest first. */
-export async function fetchNotifications(): Promise<NotificationRow[]> {
+export async function fetchNotifications(
+  recipientId: string,
+): Promise<NotificationRow[]> {
+  // Filter to my own rows in the query: RLS also lets the school
+  // admin (and owner) read every notification in the school, so an
+  // unfiltered read showed the admin one copy per recipient.
   const { data } = await supabase
     .from("notifications")
     .select("*")
+    .eq("recipient_id", recipientId)
     .order("created_at", { ascending: false })
     .limit(30);
   return (data as NotificationRow[] | null) ?? [];
