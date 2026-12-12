@@ -58,6 +58,7 @@ export default function Students() {
   // creates plain student records, no login yet).
   const [uploadRows, setUploadRows] = useState<UploadRow[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -70,11 +71,16 @@ export default function Students() {
       : await supabase.from("schools").select("*").order("created_at").limit(1).single();
     if (!s) return;
     setSchool(s);
-    const { data: st } = await supabase.from("students").select("*").eq("school_id", s.id).order("created_at");
+    // Together, so pupils never render before their classes and
+    // show "-" in the Class column.
+    const [{ data: st }, { data: c }, term] = await Promise.all([
+      supabase.from("students").select("*").eq("school_id", s.id).order("created_at"),
+      supabase.from("classes").select("*").eq("school_id", s.id).order("name"),
+      fetchCurrentTerm(s.id),
+    ]);
     setStudents(st ?? []);
-    const { data: c } = await supabase.from("classes").select("*").eq("school_id", s.id).order("name");
     setClasses(c ?? []);
-    const term = await fetchCurrentTerm(s.id);
+    setLoaded(true);
     setDomainAvgs(await loadClassDomainAverages(s.id, term?.id ?? null));
   };
 
@@ -279,7 +285,7 @@ export default function Students() {
                 </select></div>
               <div><label className={labelCls}>Class</label>
                 <select className={inputCls} value={classId} onChange={(e) => setClassId(e.target.value)}>
-                  <option value="">- No class yet -</option>
+                  <option value="">{loaded ? "- No class yet -" : "- Loading classes… -"}</option>
                   {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select></div>
               <p className="text-xs text-slate-400">Next admission number: {nextAdmissionNo()}</p>
@@ -377,9 +383,10 @@ export default function Students() {
                   </span>
                 </li>
               ))}
-              {filtered.length === 0 && <li className="text-slate-400">No pupils match these filters.</li>}
+              {!loaded && <li className="text-slate-400">Loading pupils…</li>}
+              {loaded && filtered.length === 0 && <li className="text-slate-400">No pupils match these filters.</li>}
             </ul>
-            <p className="mt-3 text-xs text-slate-400">{students.length} pupil(s) on roll.</p>
+            <p className="mt-3 text-xs text-slate-400">{loaded ? `${students.length} pupil(s) on roll.` : "Loading…"}</p>
           </Card>
         </div>
       </div>
