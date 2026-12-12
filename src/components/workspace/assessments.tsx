@@ -102,13 +102,19 @@ export default function AssessmentEntry({
   classes,
   pupilsOf,
   term,
+  termLoading = false,
 }: {
   schoolId: string;
   classes: ClassRow[];
   pupilsOf: (classId: string) => Student[];
   term: Term | null;
+  termLoading?: boolean;
 }) {
-  const [classId, setClassId] = useState(classes[0]?.id ?? "");
+  // Start on the first class that actually has pupils, so an empty
+  // class that sorts first does not open on "No pupils in this class".
+  const [classId, setClassId] = useState(
+    () => (classes.find((c) => pupilsOf(c.id).length > 0) ?? classes[0])?.id ?? "",
+  );
   const [studentId, setStudentId] = useState("");
   const [traits, setTraits] = useState<AssessmentTrait[]>([]);
   const [ratings, setRatings] = useState<Record<string, number | null>>({});
@@ -120,7 +126,8 @@ export default function AssessmentEntry({
   const pupil = pupils.find((p) => p.id === studentId);
 
   useEffect(() => {
-    if (classes.length > 0 && !classId) setClassId(classes[0].id);
+    if (classes.length > 0 && !classId)
+      setClassId((classes.find((c) => pupilsOf(c.id).length > 0) ?? classes[0]).id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [classes]);
   useEffect(() => {
@@ -241,6 +248,7 @@ export default function AssessmentEntry({
         <div>
           <label className={labelCls}>Pupil</label>
           <select className={inputCls} value={studentId} onChange={(e) => setStudentId(e.target.value)}>
+            {pupils.length === 0 && <option value="">- No pupils in this class -</option>}
             {pupils.map((p) => <option key={p.id} value={p.id}>{p.first_name} {p.last_name}</option>)}
           </select>
         </div>
@@ -254,6 +262,8 @@ export default function AssessmentEntry({
         <p className="mb-3 text-xs text-slate-500">
           Term: {term.session} - {term.name} · Ratings are 1 - Poor, 2 - Fair, 3 - Good, 4 - Very Good, 5 - Excellent.
         </p>
+      ) : termLoading ? (
+        <p className="mb-3 text-xs text-slate-500">Loading the current term…</p>
       ) : (
         <p className="mb-3 text-xs text-amber-700">No current term is set - assessments need a current term. Ask the school admin to mark one current in School Setup.</p>
       )}
