@@ -27,6 +27,7 @@ export default function Subjects() {
   const [subjectId, setSubjectId] = useState("");
   const [teacherId, setTeacherId] = useState("");
   const [msg, setMsg] = useState("");
+  const [loaded, setLoaded] = useState(false);
 
   const load = async () => {
     const { data: s } = schoolId
@@ -34,17 +35,20 @@ export default function Subjects() {
       : await supabase.from("schools").select("*").order("created_at").limit(1).single();
     if (!s) return;
     setSchool(s);
-    const { data: sub } = await supabase.from("subjects").select("*").eq("school_id", s.id).order("name");
+    const [{ data: sub }, { data: c }, { data: t }] = await Promise.all([
+      supabase.from("subjects").select("*").eq("school_id", s.id).order("name"),
+      supabase.from("classes").select("*").eq("school_id", s.id).order("name"),
+      supabase.from("teachers").select("*").eq("school_id", s.id).order("last_name"),
+    ]);
     setSubjects(sub ?? []);
-    const { data: c } = await supabase.from("classes").select("*").eq("school_id", s.id).order("name");
     setClasses(c ?? []);
-    const { data: t } = await supabase.from("teachers").select("*").eq("school_id", s.id).order("last_name");
     setTeachers(t ?? []);
     const classIds = (c ?? []).map((x) => x.id);
     const { data: a } = classIds.length
       ? await supabase.from("class_subjects").select("*").in("class_id", classIds)
       : { data: [] as ClassSubject[] };
     setAssigned(a ?? []);
+    setLoaded(true);
   };
 
   useEffect(() => {
@@ -122,10 +126,11 @@ export default function Subjects() {
         </Card>
         <div className="space-y-4">
           <Card>
-            <h2 className="mb-3 font-semibold">Subjects ({subjects.length})</h2>
+            <h2 className="mb-3 font-semibold">Subjects ({loaded ? subjects.length : "…"})</h2>
             <ul className="space-y-1 text-sm">
               {subjects.map((s) => <li key={s.id}>{s.name}</li>)}
-              {subjects.length === 0 && <li className="text-slate-400">No subjects yet.</li>}
+              {!loaded && <li className="text-slate-400">Loading subjects…</li>}
+              {loaded && subjects.length === 0 && <li className="text-slate-400">No subjects yet.</li>}
             </ul>
           </Card>
           <Card>
@@ -137,7 +142,8 @@ export default function Subjects() {
                   <span className="block text-xs text-slate-500">Teacher: {teacherNameOf(a.teacher_id)}</span>
                 </li>
               ))}
-              {assigned.length === 0 && <li className="text-slate-400">Nothing assigned yet.</li>}
+              {!loaded && <li className="text-slate-400">Loading assignments…</li>}
+              {loaded && assigned.length === 0 && <li className="text-slate-400">Nothing assigned yet.</li>}
             </ul>
           </Card>
         </div>
