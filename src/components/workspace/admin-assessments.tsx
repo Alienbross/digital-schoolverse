@@ -17,15 +17,23 @@ export default function AdminAssessments() {
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [term, setTerm] = useState<Term | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     if (authLoading || !schoolId) return;
     (async () => {
-      const { data: c } = await supabase.from("classes").select("*").eq("school_id", schoolId).order("name");
+      // Load together and only render the form once everything is
+      // in: rendering after the classes alone showed a false
+      // "No current term is set" and an empty pupil list.
+      const [{ data: c }, { data: s }, currentTerm] = await Promise.all([
+        supabase.from("classes").select("*").eq("school_id", schoolId).order("name"),
+        supabase.from("students").select("*").eq("school_id", schoolId).order("last_name"),
+        fetchCurrentTerm(schoolId),
+      ]);
       setClasses((c as ClassRow[] | null) ?? []);
-      const { data: s } = await supabase.from("students").select("*").eq("school_id", schoolId).order("last_name");
       setStudents((s as Student[] | null) ?? []);
-      setTerm(await fetchCurrentTerm(schoolId));
+      setTerm(currentTerm);
+      setLoaded(true);
     })();
   }, [authLoading, schoolId]);
 
@@ -38,7 +46,11 @@ export default function AdminAssessments() {
         title="Assessments"
         sub="Affective and psychomotor ratings, 1 to 5, per pupil per term. Cognitive scores show read-only here - enter them in Scores & Results."
       />
-      {classes.length === 0 ? (
+      {!loaded ? (
+        <Card>
+          <p className="text-sm text-slate-500">Loading assessments…</p>
+        </Card>
+      ) : classes.length === 0 ? (
         <Card>
           <p className="text-sm text-slate-500">No classes yet - the school admin creates them first in Classes &amp; Arms.</p>
         </Card>
