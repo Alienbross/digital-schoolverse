@@ -69,17 +69,21 @@ export default function Bus({
   const [tripDate, setTripDate] = useState(todayStr());
   const [tripId, setTripId] = useState("");
 
+  const [loaded, setLoaded] = useState(false);
   const load = async () => {
     if (!schoolId) return;
-    const { data: st } = await supabase.from("bus_staff").select("*").eq("school_id", schoolId).order("bus_role");
-    setStaff((st as BusStaffRow[] | null) ?? []);
-    const { data: r } = await supabase.from("bus_riders").select("*").eq("school_id", schoolId).order("created_at");
-    setRiders((r as BusRiderRow[] | null) ?? []);
+    // Load staff, riders and names together: rendering the staff
+    // list before the names arrived showed "Unknown staff".
     // Display names come from the school_people RPC (migration 0040):
     // direct client reads of teachers / students / classes can be
-    // blocked by RLS and render as "Unknown staff" / "Unknown pupil"
-    // after reload, so names are resolved server-side for our school.
-    const { data: people } = await supabase.rpc("school_people", { p_school_id: schoolId });
+    // blocked by RLS, so names are resolved server-side.
+    const [{ data: st }, { data: r }, { data: people }] = await Promise.all([
+      supabase.from("bus_staff").select("*").eq("school_id", schoolId).order("bus_role"),
+      supabase.from("bus_riders").select("*").eq("school_id", schoolId).order("created_at"),
+      supabase.rpc("school_people", { p_school_id: schoolId }),
+    ]);
+    setStaff((st as BusStaffRow[] | null) ?? []);
+    setRiders((r as BusRiderRow[] | null) ?? []);
     const p = (people as {
       teachers?: typeof teachers;
       students?: typeof students;
@@ -88,6 +92,7 @@ export default function Bus({
     setTeachers(p.teachers ?? []);
     setStudents(p.students ?? []);
     setClasses(p.classes ?? []);
+    setLoaded(true);
   };
 
   const loadMarks = async (trip: string) => {
@@ -264,7 +269,9 @@ export default function Bus({
               <button className={btnCls} disabled={busy}>Register bus staff</button>
             </form>
             <ul className="mt-3 space-y-2 text-sm">
-              {staff.length === 0 ? (
+              {!loaded ? (
+                <li className="text-slate-500">Loading bus staff…</li>
+              ) : staff.length === 0 ? (
                 <li className="text-slate-500">No bus staff registered yet.</li>
               ) : (
                 staff.map((s) => (
@@ -301,7 +308,9 @@ export default function Bus({
               <button className={btnCls} disabled={busy}>Add to the bus list</button>
             </form>
             <ul className="mt-3 space-y-2 text-sm">
-              {riders.length === 0 ? (
+              {!loaded ? (
+                <li className="text-slate-500">Loading bus pupils…</li>
+              ) : riders.length === 0 ? (
                 <li className="text-slate-500">No pupils on the bus list yet.</li>
               ) : (
                 riders.map((r) => (
@@ -322,7 +331,9 @@ export default function Bus({
       {mode === "assistant" && (
         <Card>
           <h2 className="mb-1 font-semibold">Bus checklist</h2>
-          {!teacherId || !myBusRole ? (
+          {!loaded ? (
+            <p className="text-sm text-slate-500">Loading the bus checklist…</p>
+          ) : !teacherId || !myBusRole ? (
             <p className="text-sm text-slate-500">
               You are not registered as bus staff - ask the school admin to register you as Driver or Driver assistant first.
             </p>
@@ -378,7 +389,9 @@ export default function Bus({
       {mode === "parent" && (
         <Card>
           <h2 className="mb-3 font-semibold">Today - {tripDate}</h2>
-          {parentRiders.length === 0 ? (
+          {!loaded ? (
+            <p className="text-sm text-slate-500">Loading bus status…</p>
+          ) : parentRiders.length === 0 ? (
             <p className="text-sm text-slate-500">None of your children are on the bus list.</p>
           ) : (
             <ul className="space-y-2 text-sm">
