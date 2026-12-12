@@ -32,6 +32,7 @@ export default function Parents() {
   const [search, setSearch] = useState("");
   const [childClassFilter, setChildClassFilter] = useState("");
   const [classes, setClasses] = useState<ClassRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
 
   const load = async () => {
     const { data: s } = schoolId
@@ -39,17 +40,20 @@ export default function Parents() {
       : await supabase.from("schools").select("*").order("created_at").limit(1).single();
     if (!s) return;
     setSchool(s);
-    const { data: p } = await supabase.from("parents").select("*").eq("school_id", s.id).order("last_name");
+    const [{ data: p }, { data: st }, { data: c }] = await Promise.all([
+      supabase.from("parents").select("*").eq("school_id", s.id).order("last_name"),
+      supabase.from("students").select("*").eq("school_id", s.id).order("last_name"),
+      supabase.from("classes").select("*").eq("school_id", s.id).order("name"),
+    ]);
     setParents(p ?? []);
-    const { data: st } = await supabase.from("students").select("*").eq("school_id", s.id).order("last_name");
     setStudents(st ?? []);
+    setClasses(c ?? []);
     const parentIds = (p ?? []).map((x) => x.id);
     const { data: l } = parentIds.length
       ? await supabase.from("parent_children").select("*").in("parent_id", parentIds)
       : { data: [] as ParentChild[] };
     setLinks(l ?? []);
-    const { data: c } = await supabase.from("classes").select("*").eq("school_id", s.id).order("name");
-    setClasses(c ?? []);
+    setLoaded(true);
   };
 
   useEffect(() => {
@@ -158,7 +162,7 @@ export default function Parents() {
           </Card>
         </div>
         <Card>
-          <h2 className="mb-3 font-semibold">Parents ({filteredParents.length} of {parents.length})</h2>
+          <h2 className="mb-3 font-semibold">Parents ({loaded ? `${filteredParents.length} of ${parents.length}` : "…"})</h2>
           <div className="mb-3 grid gap-2 md:grid-cols-2">
             <input className={inputCls} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, phone, email or child…" />
             <select className={inputCls} value={childClassFilter} onChange={(e) => setChildClassFilter(e.target.value)}>
@@ -175,7 +179,8 @@ export default function Parents() {
                 </span>
               </li>
             ))}
-            {filteredParents.length === 0 && <li className="text-slate-400">No parents match these filters.</li>}
+            {!loaded && <li className="text-slate-400">Loading parents…</li>}
+            {loaded && filteredParents.length === 0 && <li className="text-slate-400">No parents match these filters.</li>}
           </ul>
         </Card>
       </div>
