@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
@@ -74,18 +75,16 @@ export default function ParentWorkspace() {
   const base = useWorkspaceBase();
   const [tab, setTab] = useState<Tab>("children");
   // Deep link from the sidebar (e.g. /parent?tab=helper): open that
-  // tab on arrival instead of the default, so the AI helper is one
+  // tab on arrival and when the sidebar link is clicked while
+  // already on this page, instead of the default, so the AI helper is one
   // click away rather than buried in the tab row.
+  const searchParams = useSearchParams();
   useEffect(() => {
-    try {
-      const wanted = new URLSearchParams(window.location.search).get("tab");
-      if (wanted && (TABS as { id: string }[]).some((t) => t.id === wanted)) {
-        setTab(wanted as Tab);
-      }
-    } catch {
-      /* no query - keep the default tab */
+    const wanted = searchParams.get("tab");
+    if (wanted && (TABS as { id: string }[]).some((t) => t.id === wanted)) {
+      setTab(wanted as Tab);
     }
-  }, []);
+  }, [searchParams]);
   const [parents, setParents] = useState<Parent[]>([]);
   const [pickerParentId, setPickerParentId] = useState("");
   const [children, setChildren] = useState<ChildData[]>([]);
@@ -95,6 +94,7 @@ export default function ParentWorkspace() {
   const [term, setTerm] = useState<Term | null>(null);
   const [summaries, setSummaries] = useState<{ id: string; student_id: string; week_start: string; summary_text: string; school_note: string | null; status: string }[]>([]);
   const [selectedChild, setSelectedChild] = useState("");
+  const [childrenLoaded, setChildrenLoaded] = useState(false);
 
   const isPreview = profile?.role === "platform_owner" || profile?.role === "school_admin";
   const parentId = profile?.parent_id ?? pickerParentId;
@@ -151,6 +151,7 @@ export default function ParentWorkspace() {
   // Load this parent's children and each child's records.
   useEffect(() => {
     if (!parentId || !schoolId) return;
+    setChildrenLoaded(false);
     (async () => {
       const currentTerm = await fetchCurrentTerm(schoolId);
       setTerm(currentTerm);
@@ -162,6 +163,8 @@ export default function ParentWorkspace() {
       const ids = await fetchMyApprovedChildIds(parentId);
       if (ids.length === 0) {
         setChildren([]);
+        setSummaries([]);
+        setChildrenLoaded(true);
         return;
       }
       const { data: st } = await supabase.from("students").select("*").in("id", ids).order("first_name");
@@ -229,6 +232,7 @@ export default function ParentWorkspace() {
         .eq("status", "Shared")
         .order("week_start", { ascending: false });
       setSummaries((sums as typeof summaries | null) ?? []);
+      setChildrenLoaded(true);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [parentId, schoolId, classes.length]);
@@ -506,7 +510,9 @@ export default function ParentWorkspace() {
               title="Absence notices"
             />
           )}
-          {children.length === 0 && (
+          {!childrenLoaded ? (
+            <Card><p className="text-sm text-slate-500">Loading your children…</p></Card>
+          ) : children.length === 0 && (
             <Card><p className="text-sm text-slate-500">No children linked to this account yet. Ask the school admin to link your children under Parents.</p></Card>
           )}
           {children.map((c) => (
@@ -661,7 +667,9 @@ export default function ParentWorkspace() {
           <Card>
           <h2 className="mb-3 font-semibold">Weekly summaries</h2>
           <p className="mb-3 text-sm text-slate-500">Plain-language weekly summaries the school has shared with you.</p>
-          {summaries.length === 0 ? (
+          {!childrenLoaded ? (
+            <p className="text-sm text-slate-500">Loading weekly summaries…</p>
+          ) : summaries.length === 0 ? (
             <p className="text-sm text-slate-500">No weekly summaries shared yet.</p>
           ) : (
             <ul className="space-y-2 text-sm">
