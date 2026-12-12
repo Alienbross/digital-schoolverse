@@ -5,6 +5,8 @@ import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { fetchMyApprovedChildIds } from "@/lib/parent-identity";
 import { btnCls, Card, ConfigBanner, inputCls, labelCls, PageHeader } from "@/components/ui";
+import { AiAvatar } from "@/components/ai-avatar";
+import { useWorkspaceBase } from "@/lib/slug";
 import {
   GAME_MODE_LABELS,
   dailySubject,
@@ -37,6 +39,51 @@ const WORLD_LABEL: Record<WorldId, string> = {
   english: "English",
   affairs: "Current Affairs",
 };
+
+// ---------------------------------------------------------------- game host
+
+const HOST_LINES = [
+  "Here is your question - you can do it!",
+  "Think carefully, then tap your answer.",
+  "You are doing well - keep going!",
+  "Take your time. Which one is right?",
+  "Nearly there - stay focused!",
+];
+
+/** The school's AI avatar as the game host: it presents each
+ *  question in a speech bubble and reacts to the answer. Pure CSS
+ *  movement (the avatar bob already used on the AI pages), one
+ *  small image the portal already loads - nothing heavy. */
+function GameHost({
+  schoolId,
+  schoolSlug,
+  line,
+  mood = "ask",
+  size = 56,
+}: {
+  schoolId: string | null;
+  schoolSlug: string;
+  line: string;
+  mood?: "ask" | "cheer" | "sad";
+  size?: number;
+}) {
+  return (
+    <div className="flex items-start gap-3">
+      <div key={mood + line} className={mood === "cheer" ? "dsv-host-pop" : undefined}>
+        <AiAvatar
+          schoolId={schoolId}
+          schoolSlug={schoolSlug}
+          size={size}
+          className={mood === "sad" ? "opacity-70 grayscale" : "dsv-avatar-bob"}
+        />
+      </div>
+      <div className="relative min-w-0 flex-1 rounded-2xl border border-line bg-mist px-3 py-2">
+        <span className="absolute -left-1.5 top-4 h-3 w-3 rotate-45 border-b border-l border-line bg-mist" />
+        <p className="relative text-sm font-medium text-ink">{line}</p>
+      </div>
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------- progress
 //
@@ -135,6 +182,8 @@ type RoundResult = {
  *  and the platform owner do not play either. */
 export default function GamesContent() {
   const { schoolId, profile, loading: authLoading } = useAuth();
+  const base = useWorkspaceBase();
+  const schoolSlug = base.replace(/^\//, "");
   const [open, setOpen] = useState<boolean | null>(null);
   const [reason, setReason] = useState("");
   const [planClosed, setPlanClosed] = useState(false);
@@ -246,29 +295,42 @@ export default function GamesContent() {
     setPlaying({ world: daily.subject, isDaily: true, questions: daily.questions });
   };
 
-  const finishRound = (result: RoundResult) => {
-    if (!schoolId || !profileId) return;
-    setProgress((prev) => {
-      const before = prev[result.world];
-      const levelBefore = levelFor(before.points);
-      const after: SubjectProgress = {
-        points: before.points + result.score,
-        stars: before.stars + result.stars,
-        rounds: before.rounds + 1,
-        bestScore: Math.max(before.bestScore, result.score),
-        bestStreak: Math.max(before.bestStreak, result.bestStreak),
-      };
-      const next: Progress = {
-        ...prev,
-        [result.world]: after,
-        dailyDone: result.isDaily ? [...new Set([...prev.dailyDone, todayKey()])] : prev.dailyDone,
-      };
-      saveProgress(schoolId, profileId, next);
-      return next;
-    });
-    // Pupils only: the round counts on the class leaderboard.
+  // Rounds whose device progress was already counted, so a score
+  // save retry never counts the round twice.
+  const countedRounds = useRef(new Set<RoundResult>());
+
+  /** Finish a round: count device progress once, then save the
+   *  score to game_scores and wait for it - that row is what the
+   *  parent Games page and the class leaderboard read. Returns an
+   *  error message when the save fails, so the result screen can
+   *  offer a retry instead of the score silently going missing. */
+  const finishRound = async (result: RoundResult): Promise<string | null> => {
+    if (!schoolId || !profileId) return "Not signed in - the score was not saved.";
+    if (!countedRounds.current.has(result)) {
+      countedRounds.current.add(result);
+      setProgress((prev) => {
+        const before = prev[result.world];
+        const levelBefore = levelFor(before.points);
+        const after: SubjectProgress = {
+          points: before.points + result.score,
+          stars: before.stars + result.stars,
+          rounds: before.rounds + 1,
+          bestScore: Math.max(before.bestScore, result.score),
+          bestStreak: Math.max(before.bestStreak, result.bestStreak),
+        };
+        const next: Progress = {
+          ...prev,
+          [result.world]: after,
+          dailyDone: result.isDaily ? [...new Set([...prev.dailyDone, todayKey()])] : prev.dailyDone,
+        };
+        saveProgress(schoolId, profileId, next);
+        return next;
+      });
+    }
+    // Pupils only: the round counts on the class leaderboard and
+    // on the parent's Games page.
     if (isStudent && studentId && schoolId) {
-      void supabase.from("game_scores").insert({
+      const { error } = await supabase.from("game_scores").insert({
         school_id: schoolId,
         student_id: studentId,
         subject: result.world,
@@ -277,7 +339,9 @@ export default function GamesContent() {
         stars: result.stars,
         is_daily: result.isDaily,
       });
+      if (error) return error.message;
     }
+    return null;
   };
 
   if (authLoading || open === null) {
@@ -375,11 +439,13 @@ export default function GamesContent() {
           {"< Back to games"}
         </button>
         <QuizRound
+          schoolId={schoolId}
+          schoolSlug={schoolSlug}
           title={playing.isDaily ? `Daily Challenge - ${WORLD_LABEL[playing.world]}` : world.label}
           world={playing.world}
           questions={playing.questions}
           isDaily={playing.isDaily}
-          onFinish={(result) => finishRound(result)}
+          onFinish={finishRound}
           onExit={() => setPlaying(null)}
         />
       </div>
@@ -399,9 +465,17 @@ export default function GamesContent() {
         title="Games"
         sub="Three game worlds - answer right, climb levels, earn stars and badges. A round is 10 questions and takes about two minutes."
       />
-      <p className="mb-4 text-sm text-slate-600">
-        {totalPoints} points in total · {totalStars} stars earned
-      </p>
+      <div className="mb-4">
+        <GameHost
+          schoolId={schoolId}
+          schoolSlug={schoolSlug}
+          line={
+            dailyDone
+              ? `Well played today! You have ${totalPoints} points and ${totalStars} stars. Pick a world and play another round.`
+              : `Hello! I will ask the questions. You have ${totalPoints} points and ${totalStars} stars - pick a world to play!`
+          }
+        />
+      </div>
 
       {/* Daily challenge */}
       <Card>
@@ -476,6 +550,8 @@ export default function GamesContent() {
  *  bonus (5 within 5 seconds, 2 within 10). A streak flame grows
  *  with consecutive correct answers. */
 function QuizRound({
+  schoolId,
+  schoolSlug,
   title,
   world,
   questions,
@@ -483,11 +559,13 @@ function QuizRound({
   onFinish,
   onExit,
 }: {
+  schoolId: string | null;
+  schoolSlug: string;
   title: string;
   world: WorldId;
   questions: QuizQuestion[];
   isDaily: boolean;
-  onFinish: (result: RoundResult) => void;
+  onFinish: (result: RoundResult) => Promise<string | null>;
   onExit: () => void;
 }) {
   const [index, setIndex] = useState(0);
@@ -499,6 +577,9 @@ function QuizRound({
   const [bestStreak, setBestStreak] = useState(0);
   const [feedback, setFeedback] = useState("");
   const [done, setDone] = useState(false);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [saveError, setSaveError] = useState("");
+  const finalResult = useRef<RoundResult | null>(null);
   const questionStart = useRef(Date.now());
 
   const q = questions[index];
@@ -527,11 +608,21 @@ function QuizRound({
     }
   };
 
+  const saveScore = async (result: RoundResult) => {
+    setSaveState("saving");
+    const error = await onFinish(result);
+    if (error) {
+      setSaveError(error);
+      setSaveState("error");
+    } else {
+      setSaveState("saved");
+    }
+  };
+
   const finish = () => {
     const answered = index + 1;
     const stars = starsFor(correct);
-    setDone(true);
-    onFinish({
+    const result: RoundResult = {
       world,
       correct,
       answered,
@@ -539,7 +630,10 @@ function QuizRound({
       stars,
       bestStreak,
       isDaily,
-    });
+    };
+    finalResult.current = result;
+    setDone(true);
+    void saveScore(result);
   };
 
   const next = () => {
@@ -556,7 +650,21 @@ function QuizRound({
     const stars = starsFor(correct);
     return (
       <Card>
-        <h2 className="mb-1 font-semibold">{hearts <= 0 ? "Out of hearts!" : "Round complete!"}</h2>
+        <GameHost
+          schoolId={schoolId}
+          schoolSlug={schoolSlug}
+          mood={stars >= 2 ? "cheer" : stars === 1 ? "ask" : "sad"}
+          line={
+            stars === 3
+              ? "Three stars - brilliant round! I am proud of you."
+              : stars === 2
+                ? "Two stars - great work!"
+                : stars === 1
+                  ? "One star - keep playing to climb."
+                  : "No stars this time - play again and beat it. I believe in you!"
+          }
+        />
+        <h2 className="mb-1 mt-4 font-semibold">{hearts <= 0 ? "Out of hearts!" : "Round complete!"}</h2>
         <p className="mb-2 text-3xl font-bold" aria-label={`${stars} of 3 stars`}>
           {"★".repeat(stars)}
           <span className="text-slate-300">{"★".repeat(3 - stars)}</span>
@@ -575,7 +683,21 @@ function QuizRound({
                 ? "One star - keep playing to climb."
                 : "No stars this time - play again and beat it."}
         </p>
+        <p className="mt-2 text-xs text-slate-500">
+          {saveState === "saving"
+            ? "Saving your score…"
+            : saveState === "saved"
+              ? "Score saved - your parent can see it on their Games page."
+              : saveState === "error"
+                ? `Your score could not be saved: ${saveError}`
+                : ""}
+        </p>
         <div className="mt-4 flex flex-wrap gap-2">
+          {saveState === "error" && finalResult.current && (
+            <button className={btnCls} onClick={() => void saveScore(finalResult.current!)}>
+              Save my score again
+            </button>
+          )}
           <button className={btnCls} onClick={onExit}>Back to games</button>
         </div>
       </Card>
@@ -607,7 +729,13 @@ function QuizRound({
           <span className="ml-2 font-semibold text-orange-500">🔥 Streak x{streak}</span>
         ) : null}
       </p>
-      <p className="font-semibold">{q.question}</p>
+      <GameHost
+        schoolId={schoolId}
+        schoolSlug={schoolSlug}
+        mood={picked === null ? "ask" : picked === q.answer ? "cheer" : "sad"}
+        line={picked === null ? HOST_LINES[index % HOST_LINES.length] : feedback}
+      />
+      <p className="mt-3 font-semibold">{q.question}</p>
       <div className="mt-3 space-y-2">
         {q.options.map((opt, i) => (
           <button
@@ -631,7 +759,6 @@ function QuizRound({
       </div>
       {picked !== null && (
         <>
-          <p className="mt-3 text-sm font-medium text-royal">{feedback}</p>
           <button className={`${btnCls} mt-3`} onClick={next}>
             {hearts <= 0 || index + 1 >= questions.length ? "See my result" : "Next question"}
           </button>
@@ -974,9 +1101,19 @@ function ParentChildGamesCard({
         </p>
       </div>
 
-      <h3 className="mb-2 mt-4 text-sm font-semibold">Game scores</h3>
+      <h3 className="mb-2 mt-4 text-sm font-semibold">
+        Game scores
+        {rows.length > 0 && (
+          <span className="ml-2 font-normal text-slate-500">
+            {rows.length} finished round{rows.length === 1 ? "" : "s"} · last played{" "}
+            {new Date(rows[0].created_at).toLocaleDateString()}
+          </span>
+        )}
+      </h3>
       {rows.length === 0 ? (
-        <p className="text-sm text-slate-500">No games played yet.</p>
+        <p className="text-sm text-slate-500">
+          No finished rounds yet - {firstName}&apos;s scores will appear here as soon as a round is finished.
+        </p>
       ) : (
         <>
           <div className="grid gap-2 sm:grid-cols-3">
