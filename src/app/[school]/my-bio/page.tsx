@@ -7,7 +7,7 @@ import StudentBioSection from "@/components/workspace/student-bio";
 
 function MyBioContent() {
   const { schoolId, profile, loading } = useAuth();
-  if (loading) return <p className="text-sm text-slate-500">Loading…</p>;
+  if (loading || !profile) return <p className="text-sm text-slate-500">Loading…</p>;
   if (!schoolId) return <p className="text-sm text-slate-500">No school selected - sign in to edit your bio.</p>;
   if (!profile?.student_id) {
     return <p className="text-sm text-slate-500">This page is for pupils - sign in with a student account to edit your bio.</p>;
