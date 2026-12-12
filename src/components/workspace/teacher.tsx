@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
@@ -90,18 +91,16 @@ export default function TeacherWorkspace() {
   const base = useWorkspaceBase();
   const [tab, setTab] = useState<Tab>("classes");
   // Deep link from the sidebar (e.g. /teacher?tab=ai): open that tab
-  // on arrival instead of the default, so the AI assistant is one
+  // on arrival and when the sidebar link is clicked while already
+  // on this page, instead of the default, so the AI assistant is one
   // click away rather than the last tab in the row.
+  const searchParams = useSearchParams();
   useEffect(() => {
-    try {
-      const wanted = new URLSearchParams(window.location.search).get("tab");
-      if (wanted && (TABS as { id: string }[]).some((t) => t.id === wanted)) {
-        setTab(wanted as Tab);
-      }
-    } catch {
-      /* no query - keep the default tab */
+    const wanted = searchParams.get("tab");
+    if (wanted && (TABS as { id: string }[]).some((t) => t.id === wanted)) {
+      setTab(wanted as Tab);
     }
-  }, []);
+  }, [searchParams]);
   const [schoolName, setSchoolName] = useState("");
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [pickerTeacherId, setPickerTeacherId] = useState("");
@@ -134,23 +133,31 @@ export default function TeacherWorkspace() {
   const [editLast, setEditLast] = useState("");
   const [editPhone, setEditPhone] = useState("");
 
+  const [baseLoaded, setBaseLoaded] = useState(false);
   const loadBase = async () => {
     if (!schoolId) return;
-    const { data: s } = await supabase.from("schools").select("name").eq("id", schoolId).single();
+    const [
+      { data: s }, { data: t }, { data: c }, { data: sub },
+      { data: cs }, { data: pk }, { data: st }, currentTerm,
+    ] = await Promise.all([
+      supabase.from("schools").select("name").eq("id", schoolId).single(),
+      supabase.from("teachers").select("*").eq("school_id", schoolId).order("last_name"),
+      supabase.from("classes").select("*").eq("school_id", schoolId).order("name"),
+      supabase.from("subjects").select("*").eq("school_id", schoolId).order("name"),
+      supabase.from("class_subjects").select("*"),
+      supabase.from("teacher_class_picks").select("*").eq("school_id", schoolId),
+      supabase.from("students").select("*").eq("school_id", schoolId).order("last_name"),
+      fetchCurrentTerm(schoolId),
+    ]);
     setSchoolName((s as { name: string } | null)?.name ?? "");
-    const { data: t } = await supabase.from("teachers").select("*").eq("school_id", schoolId).order("last_name");
     setTeachers((t as Teacher[] | null) ?? []);
-    const { data: c } = await supabase.from("classes").select("*").eq("school_id", schoolId).order("name");
     setClasses((c as ClassRow[] | null) ?? []);
-    const { data: sub } = await supabase.from("subjects").select("*").eq("school_id", schoolId).order("name");
     setSubjects((sub as Subject[] | null) ?? []);
-    const { data: cs } = await supabase.from("class_subjects").select("*");
     setClassSubjects((cs as ClassSubject[] | null) ?? []);
-    const { data: pk } = await supabase.from("teacher_class_picks").select("*").eq("school_id", schoolId);
     setMyPicks((pk as TeacherClassPick[] | null) ?? []);
-    const { data: st } = await supabase.from("students").select("*").eq("school_id", schoolId).order("last_name");
     setStudents((st as Student[] | null) ?? []);
-    setTerm(await fetchCurrentTerm(schoolId));
+    setTerm(currentTerm);
+    setBaseLoaded(true);
   };
 
   useEffect(() => {
@@ -529,6 +536,7 @@ export default function TeacherWorkspace() {
           classes={myClasses}
           pupilsOf={pupilsOf}
           term={term}
+          termLoading={!baseLoaded}
         />
       )}
 
