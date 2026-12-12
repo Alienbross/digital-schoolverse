@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { useAuth, useCanManage } from "@/lib/auth";
 import { sendWeeklyDigests, weekStartOf } from "@/lib/weekly-digest";
+import { fetchMyApprovedChildIds } from "@/lib/parent-identity";
 import { btnCls, Card, ConfigBanner, inputCls, labelCls, PageHeader } from "@/components/ui";
 
 type DigestItem = {
@@ -48,6 +49,13 @@ export default function WeeklySummaries() {
   const [items, setItems] = useState<DigestItem[]>([]);
   const [digests, setDigests] = useState<Digest[]>([]);
   const [parentNames, setParentNames] = useState<Record<string, string>>({});
+  const [loaded, setLoaded] = useState(false);
+  // Shared weekly summaries (the same ones the parent workspace
+  // Weekly Summaries tab shows) - parents landing here used to see
+  // only the digest notices and an empty list.
+  const [shared, setShared] = useState<
+    { id: string; student_id: string; week_start: string; summary_text: string; school_note: string | null; childName: string }[]
+  >([]);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -77,6 +85,29 @@ export default function WeeklySummaries() {
       names[p.id] = p.display_name ?? p.email;
     }
     setParentNames(names);
+    if (!isAdmin && profile?.role === "parent" && profile.parent_id) {
+      const childIds = await fetchMyApprovedChildIds(profile.parent_id);
+      if (childIds.length > 0) {
+        const [{ data: sums }, { data: kids }] = await Promise.all([
+          supabase
+            .from("weekly_summaries")
+            .select("*")
+            .in("student_id", childIds)
+            .eq("status", "Shared")
+            .order("week_start", { ascending: false }),
+          supabase.from("students").select("id, first_name, last_name").in("id", childIds),
+        ]);
+        const kidNames: Record<string, string> = {};
+        for (const k of (kids as { id: string; first_name: string; last_name: string }[] | null) ?? [])
+          kidNames[k.id] = `${k.first_name} ${k.last_name}`;
+        setShared(
+          ((sums as { id: string; student_id: string; week_start: string; summary_text: string; school_note: string | null }[] | null) ?? []).map(
+            (s) => ({ ...s, childName: kidNames[s.student_id] ?? "" }),
+          ),
+        );
+      }
+    }
+    setLoaded(true);
   };
 
   useEffect(() => {
@@ -162,11 +193,43 @@ export default function WeeklySummaries() {
         </Card>
       )}
 
+      {!isAdmin && (
+        <Card>
+          <h2 className="mb-3 font-semibold">Shared weekly summaries</h2>
+          <p className="mb-3 text-sm text-slate-500">
+            Plain-language weekly summaries the school has shared with you - the same ones in your parent workspace.
+          </p>
+          {!loaded ? (
+            <p className="text-sm text-slate-500">Loading weekly summaries…</p>
+          ) : shared.length === 0 ? (
+            <p className="text-sm text-slate-500">No weekly summaries shared yet.</p>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {shared.map((s) => (
+                <li key={s.id} className="rounded-lg bg-mist px-3 py-2">
+                  <strong>{s.childName}</strong>
+                  <span className="block text-xs text-slate-500">Week starting {s.week_start}</span>
+                  <p className="mt-1 whitespace-pre-wrap text-slate-600">{s.summary_text}</p>
+                  {s.school_note && <p className="mt-1 text-slate-600"><strong>School note:</strong> {s.school_note}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
+
       <Card>
-        <h2 className="mb-3 font-semibold">{isAdmin ? "Sent summaries" : "My weekly summaries"}</h2>
-        {(isAdmin ? digests : myDigests).length === 0 ? (
+        <h2 className="mb-3 font-semibold">{isAdmin ? "Sent summaries" : "Weekly summary notices"}</h2>
+        {!isAdmin && (
+          <p className="mb-3 text-sm text-slate-500">
+            One notice each week collecting the non-urgent updates about your children.
+          </p>
+        )}
+        {!loaded ? (
+          <p className="text-sm text-slate-500">Loading weekly summaries…</p>
+        ) : (isAdmin ? digests : myDigests).length === 0 ? (
           <p className="text-sm text-slate-500">
-            {isAdmin ? "No weekly summaries sent yet." : "No weekly summaries sent to you yet."}
+            {isAdmin ? "No weekly summaries sent yet." : "No weekly summary notices sent to you yet."}
           </p>
         ) : (
           <ul className="space-y-2 text-sm">
