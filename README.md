@@ -258,3 +258,5 @@ Without env vars the app still builds and runs, but shows a
 
 <!-- Trigger redeploy: games worlds + AI avatar slug lookup -->
 <!-- trigger 0050 -->
+
+<!-- deploy trigger 2026-12-12 live-check fixes + games host -->
