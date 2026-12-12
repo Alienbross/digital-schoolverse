@@ -260,3 +260,5 @@ Without env vars the app still builds and runs, but shows a
 <!-- trigger 0050 -->
 
 <!-- deploy trigger 2026-12-12 live-check fixes + games host -->
+
+<!-- deploy trigger: migration 0052 game_scores RLS fix -->
