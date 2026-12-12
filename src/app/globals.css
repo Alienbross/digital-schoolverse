@@ -124,6 +124,15 @@ button:active:not(:disabled) {
   animation: dsv-bob 2.4s ease-in-out infinite;
 }
 
+/* Game host avatar pops when the pupil answers right. */
+.dsv-host-pop {
+  animation: dsv-host-pop 0.45s ease-out;
+}
+@keyframes dsv-host-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.18) rotate(-4deg); }
+  100% { transform: scale(1); }
+}
 @keyframes dsv-bob {
   0%,
   100% {
@@ -205,6 +214,7 @@ button:active:not(:disabled) {
 @media (prefers-reduced-motion: reduce) {
   .dsv-page-in,
   .dsv-avatar-bob,
+  .dsv-host-pop,
   .dsv-bar,
   .dsv-shimmer,
   .dsv-typing span {
