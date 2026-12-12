@@ -121,7 +121,7 @@ export async function sendSickbaySms(args: {
   return {
     ok: false,
     error:
-      "No live SMS provider is connected yet - the alert stays in-portal only.",
+      "The alert stays in the portal only.",
   };
 }
 
