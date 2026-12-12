@@ -28,7 +28,14 @@ type ClassOption = { id: string; name: string; arm: string | null };
  *  platform owner, view mode for everyone else. Used by both the
  *  /news page and the /<school-slug>/news page. */
 export function NewsPage() {
-  const { schoolId, profile } = useAuth();
+  const { schoolId, profile, loading } = useAuth();
+  if (loading || !profile) {
+    return (
+      <div className="mx-auto w-full max-w-5xl px-4 py-6">
+        <p className="text-sm text-slate-500">Loading news…</p>
+      </div>
+    );
+  }
   const mode =
     profile?.role === "school_admin" || profile?.role === "platform_owner"
       ? "admin"
@@ -60,19 +67,24 @@ export default function NewsSection({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   // View mode only: which news items this user has already read
   // (migration 0045), so the page can say how many are still unread.
+  const [loaded, setLoaded] = useState(false);
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
   const [markingRead, setMarkingRead] = useState(false);
 
   const load = async () => {
     if (!schoolId) return;
     if (mode === "admin") {
-      setItems(await fetchAllNews(schoolId));
-      const { data: c } = await supabase
-        .from("classes")
-        .select("id, name, arm")
-        .eq("school_id", schoolId)
-        .order("name");
+      const [news, { data: c }] = await Promise.all([
+        fetchAllNews(schoolId),
+        supabase
+          .from("classes")
+          .select("id, name, arm")
+          .eq("school_id", schoolId)
+          .order("name"),
+      ]);
+      setItems(news);
       setClasses((c as ClassOption[] | null) ?? []);
+      setLoaded(true);
       return;
     }
     // View mode: a parent needs their children's classes to match
@@ -86,6 +98,7 @@ export default function NewsSection({
     if (profile?.id) {
       setReadIds(new Set(await fetchNewsReadIds(profile.id, items.map((i) => i.id))));
     }
+    setLoaded(true);
   };
 
   useEffect(() => {
@@ -311,7 +324,9 @@ export default function NewsSection({
         <h2 className="mb-3 font-semibold">
           {mode === "admin" ? "Posted news" : "Latest news"}
         </h2>
-        {items.length === 0 && (
+        {!loaded ? (
+          <p className="text-sm text-slate-500">Loading news…</p>
+        ) : items.length === 0 && (
           <p className="text-sm text-slate-500">No news yet.</p>
         )}
         {/* A plain list of headings: tap one to open it on its own
