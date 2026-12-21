@@ -6,6 +6,7 @@
 // in the app - RLS only keeps schools apart.
 
 import { supabase } from "@/lib/supabase";
+import { notifyWithPush } from "@/lib/push";
 import { LOGO_BUCKET, LOGO_ACCEPT_ATTR, MAX_LOGO_BYTES, validateLogoFile } from "@/lib/logo";
 
 export type AudienceType =
@@ -494,13 +495,13 @@ export async function createVote(
     } else {
       const recipientIds = (ids as string[] | null) ?? [];
       if (recipientIds.length > 0) {
-        const { error: nErr } = await supabase.rpc("notify_recipients", {
-          p_school_id: input.schoolId,
-          p_recipient_ids: recipientIds,
-          p_kind: "vote",
-          p_title: `New vote: ${input.title.trim()}`,
-          p_body: (input.question?.trim() || input.title.trim()).slice(0, 120),
-          p_link: "/votes",
+        const { error: nErr } = await notifyWithPush({
+          schoolId: input.schoolId,
+          recipientIds,
+          kind: "vote",
+          title: `New vote: ${input.title.trim()}`,
+          body: (input.question?.trim() || input.title.trim()).slice(0, 120),
+          link: "/votes",
         });
         if (nErr) notifyError = nErr.message;
       }
