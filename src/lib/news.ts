@@ -6,6 +6,7 @@
 // feature and is not used here.
 
 import { supabase } from "@/lib/supabase";
+import { notifyWithPush } from "@/lib/push";
 import { LOGO_BUCKET, LOGO_ACCEPT_ATTR, validateLogoFile } from "@/lib/logo";
 
 export type NewsAudience = "everybody" | "parents_of_classes" | "teachers_only";
@@ -225,15 +226,15 @@ export async function createNews(input: CreateNewsInput): Promise<{
     } else {
       const recipientIds = (ids as string[] | null) ?? [];
       if (recipientIds.length > 0) {
-        const { data: nCount, error: nErr } = await supabase.rpc("notify_recipients", {
-          p_school_id: input.schoolId,
-          p_recipient_ids: recipientIds,
-          p_kind: "news",
-          p_title: `New school news: ${title}`,
-          p_body: body.slice(0, 120),
+        const { data: nCount, error: nErr } = await notifyWithPush({
+          schoolId: input.schoolId,
+          recipientIds,
+          kind: "news",
+          title: `New school news: ${title}`,
+          body: body.slice(0, 120),
           // Straight to the news detail page (the bell prefixes the
           // school path), so the reader lands on the item itself.
-          p_link: `/news/${newsId}`,
+          link: `/news/${newsId}`,
         });
         if (nErr) notifyError = nErr.message;
         else notified = typeof nCount === "number" ? nCount : recipientIds.length;
