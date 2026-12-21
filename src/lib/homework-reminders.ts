@@ -23,6 +23,7 @@
 // src/lib/absence-emails.ts.
 
 import { supabase } from "@/lib/supabase";
+import { notifyWithPush } from "@/lib/push";
 import { notifyParentsDigestAware } from "@/lib/weekly-digest";
 import { fetchParentProfileIds } from "@/lib/parent-identity";
 
@@ -197,14 +198,7 @@ export async function notifyHomeworkGiven(
   // notified straight away when it is off.
   const pupilsRes =
     pupilRecipients.length > 0
-      ? await supabase.rpc("notify_recipients", {
-          p_school_id: assignment.school_id,
-          p_recipient_ids: pupilRecipients,
-          p_kind: "homework",
-          p_title: title,
-          p_body: body,
-          p_link: "/student",
-        })
+      ? await notifyWithPush({ schoolId: assignment.school_id, recipientIds: pupilRecipients, kind: "homework", title: title, body: body, link: "/student" })
       : { data: 0, error: null };
   let parentsCount = 0;
   let parentsError: string | undefined;
@@ -368,14 +362,7 @@ export async function ensureEveningReminders(
       const parentIds2 = job.recipients.filter((r) => r !== pupilRecipient);
       const [a, b] = await Promise.all([
         pupilIds2.length > 0
-          ? supabase.rpc("notify_recipients", {
-              p_school_id: schoolId,
-              p_recipient_ids: pupilIds2,
-              p_kind: "homework-evening",
-              p_title: job.title,
-              p_body: job.body,
-              p_link: "/student",
-            })
+          ? notifyWithPush({ schoolId: schoolId, recipientIds: pupilIds2, kind: "homework-evening", title: job.title, body: job.body, link: "/student" })
           : Promise.resolve({ data: 0, error: null }),
         parentIds2.length > 0
           ? notifyParentsDigestAware({
