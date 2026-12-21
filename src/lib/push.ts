@@ -20,6 +20,10 @@ export type NotifyArgs = {
   title: string;
   body: string;
   link: string | null;
+  /** Emergency alarm id (0054): makes the push stay on screen with
+   *  a long vibration. The server verifies the alarm is real and
+   *  active before honouring it. */
+  alarmId?: string;
 };
 
 /** Write in-portal notifications, then push to recipients' phones. */
@@ -35,7 +39,7 @@ export async function notifyWithPush(
     p_link: args.link,
   });
   if (!error) {
-    void requestPush(args.schoolId, args.recipientIds, args.title);
+    void requestPush(args.schoolId, args.recipientIds, args.title, args.alarmId);
   }
   return {
     data: typeof data === "number" ? data : null,
@@ -49,6 +53,7 @@ export async function requestPush(
   schoolId: string,
   recipientIds: string[],
   title: string,
+  alarmId?: string,
 ): Promise<void> {
   try {
     const { data } = await supabase.auth.getSession();
@@ -60,7 +65,7 @@ export async function requestPush(
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ schoolId, recipientIds, title }),
+      body: JSON.stringify({ schoolId, recipientIds, title, alarmId }),
     });
   } catch {
     // Push is a bonus on top of the in-portal notification.
