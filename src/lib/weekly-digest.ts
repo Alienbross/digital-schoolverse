@@ -16,6 +16,7 @@
 // straight away, as before. Pupil notifications are never queued.
 
 import { supabase } from "@/lib/supabase";
+import { notifyWithPush } from "@/lib/push";
 
 /** The urgent parent alert kinds - these always notify straight
  *  away and are never queued. This list is fixed: sickbay, emergency
@@ -96,14 +97,7 @@ export async function notifyParentsDigestAware(args: {
   if (args.parentProfileIds.length === 0) return { queued: 0, notified: 0 };
   const digestOn = await weeklyDigestEnabled(args.schoolId);
   if (!digestOn) {
-    const { data, error } = await supabase.rpc("notify_recipients", {
-      p_school_id: args.schoolId,
-      p_recipient_ids: args.parentProfileIds,
-      p_kind: args.kind,
-      p_title: args.title,
-      p_body: args.body,
-      p_link: args.link,
-    });
+    const { data, error } = await notifyWithPush({ schoolId: args.schoolId, recipientIds: args.parentProfileIds, kind: args.kind, title: args.title, body: args.body, link: args.link });
     if (error) return { queued: 0, notified: 0, error: error.message };
     return { queued: 0, notified: typeof data === "number" ? data : args.parentProfileIds.length };
   }
@@ -116,14 +110,7 @@ export async function notifyParentsDigestAware(args: {
   }
   if (queued === 0 && firstError) {
     // Queue failed for everyone: fall back to immediate notify.
-    const { data, error } = await supabase.rpc("notify_recipients", {
-      p_school_id: args.schoolId,
-      p_recipient_ids: args.parentProfileIds,
-      p_kind: args.kind,
-      p_title: args.title,
-      p_body: args.body,
-      p_link: args.link,
-    });
+    const { data, error } = await notifyWithPush({ schoolId: args.schoolId, recipientIds: args.parentProfileIds, kind: args.kind, title: args.title, body: args.body, link: args.link });
     if (error) return { queued: 0, notified: 0, error: firstError };
     return { queued: 0, notified: typeof data === "number" ? data : args.parentProfileIds.length };
   }
@@ -201,13 +188,13 @@ export async function sendWeeklyDigests(
       if (!firstError) firstError = digestError.message;
       continue;
     }
-    const { data: nCount, error: noteError } = await supabase.rpc("notify_recipients", {
-      p_school_id: schoolId,
-      p_recipient_ids: [parentProfileId],
-      p_kind: "weekly-digest",
-      p_title: `Your weekly summary - week starting ${weekStart}`,
-      p_body: text.slice(0, 120),
-      p_link: "/weekly-summaries",
+    const { data: nCount, error: noteError } = await notifyWithPush({
+      schoolId,
+      recipientIds: [parentProfileId],
+      kind: "weekly-digest",
+      title: `Your weekly summary - week starting ${weekStart}`,
+      body: text.slice(0, 120),
+      link: "/weekly-summaries",
     });
     if (noteError) {
       if (!firstError) firstError = noteError.message;
