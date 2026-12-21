@@ -245,7 +245,14 @@ export default function Login({ schoolSlug }: { schoolSlug?: string }) {
               />
             </div>
             <button className={btnCls} disabled={busy || !isSupabaseConfigured}>
-              Sign in
+              {busy ? (
+                <>
+                  <span className="dsv-spinner" aria-hidden="true" />
+                  Signing in…
+                </>
+              ) : (
+                "Sign in"
+              )}
             </button>
           </form>
           <button
