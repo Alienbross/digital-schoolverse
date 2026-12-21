@@ -52,7 +52,11 @@ async function deliver(
   supabase: SupabaseClient,
   targets: Target[],
   title: string,
+  alarmId?: string,
 ): Promise<number> {
+  // Emergency alarm (0054): stays on screen until dismissed, long
+  // vibration, re-alerts. Sound still follows the phone settings -
+  // silent / Do Not Disturb cannot be overridden by web push.
   const payloadFor = (t: Target) =>
     JSON.stringify({
       title,
@@ -64,6 +68,14 @@ async function deliver(
             ? `/${t.slug}`
             : (t.link ?? "/"),
       icon: "/icons/icon-192.png",
+      ...(alarmId
+        ? {
+            requireInteraction: true,
+            renotify: true,
+            tag: `emergency-${alarmId}`,
+            vibrate: [500, 200, 500, 200, 1000, 200, 500, 200, 500],
+          }
+        : {}),
     });
   let sent = 0;
   await Promise.all(
@@ -75,7 +87,7 @@ async function deliver(
             keys: { p256dh: t.p256dh, auth: t.auth },
           },
           payloadFor(t),
-          { TTL: 60 * 60 * 24, urgency: "high" },
+          { TTL: alarmId ? 60 * 30 : 60 * 60 * 24, urgency: "high" },
         );
         sent += 1;
       } catch (e) {
@@ -103,6 +115,7 @@ export async function POST(request: Request) {
     schoolId?: unknown;
     recipientIds?: unknown;
     title?: unknown;
+    alarmId?: unknown;
   };
 
   const privateKey = process.env.VAPID_PRIVATE_KEY;
@@ -187,6 +200,20 @@ export async function POST(request: Request) {
     return Response.json({ sent: 0, configured: true });
   }
   const targets = (data as Target[] | null) ?? [];
-  const sent = await deliver(supabase, targets, input.title);
+  // Alarm options are honoured only for a real, still-active alarm
+  // in this school (RLS: caller must be in the school or owner).
+  let alarmId: string | undefined;
+  if (typeof input.alarmId === "string" && UUID_RE.test(input.alarmId)) {
+    const { data: alarm } = await supabase
+      .from("emergency_alarms")
+      .select("id")
+      .eq("id", input.alarmId)
+      .eq("school_id", input.schoolId)
+      .is("ended_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .maybeSingle();
+    if (alarm) alarmId = input.alarmId;
+  }
+  const sent = await deliver(supabase, targets, input.title, alarmId);
   return Response.json({ sent, configured: true });
 }
