@@ -11,6 +11,7 @@ import {
   markNotificationsRead,
 } from "@/lib/registration";
 import type { NotificationRow } from "@/lib/types";
+import PushToggle from "@/components/push-toggle";
 
 /** Panel position on screen, measured from the bell button. The panel
  *  is rendered in a portal on document.body (fixed position), never
@@ -206,6 +207,7 @@ export default function NotificationsBell() {
           ))}
         </ul>
       )}
+      <PushToggle />
     </div>
   );
 
