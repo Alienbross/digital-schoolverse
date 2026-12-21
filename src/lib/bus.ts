@@ -8,6 +8,7 @@
 // In-portal only - no SMS and no WhatsApp, ever.
 
 import { supabase } from "@/lib/supabase";
+import { notifyWithPush } from "@/lib/push";
 import { todayStr } from "@/lib/roles";
 
 export type BusDirection = "Morning" | "Afternoon";
@@ -75,14 +76,7 @@ export async function markBusPupil(args: {
           args.direction === "Morning"
             ? `${args.pupilName} was picked up on the school bus this morning (${todayStr()}).`
             : `${args.pupilName} was dropped off by the school bus this afternoon (${todayStr()}).`;
-        const { data: nCount, error: noteError2 } = await supabase.rpc("notify_recipients", {
-          p_school_id: args.schoolId,
-          p_recipient_ids: recipientIds,
-          p_kind: "bus",
-          p_title: title,
-          p_body: body,
-          p_link: "/bus",
-        });
+        const { data: nCount, error: noteError2 } = await notifyWithPush({ schoolId: args.schoolId, recipientIds: recipientIds, kind: "bus", title: title, body: body, link: "/bus" });
         if (noteError2) noteError = noteError2.message;
         else notified = typeof nCount === "number" ? nCount : recipientIds.length;
       }
