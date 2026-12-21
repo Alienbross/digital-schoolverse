@@ -26,6 +26,7 @@
 // / `error` instead of failing the whole record.
 
 import { supabase } from "@/lib/supabase";
+import { notifyWithPush } from "@/lib/push";
 import { EMAIL_NOT_CONFIGURED, requestEmailSend } from "@/lib/email";
 
 export type SickbayKind = "Sickbay" | "Sent home" | "Emergency";
@@ -225,14 +226,7 @@ export async function recordSickbayEvent(args: {
   let notified = 0;
   let noteErrorMsg: string | null = null;
   if (recipientIds.length > 0) {
-    const { data: nCount, error: noteError } = await supabase.rpc("notify_recipients", {
-      p_school_id: schoolId,
-      p_recipient_ids: recipientIds,
-      p_kind: "sickbay",
-      p_title: title,
-      p_body: body,
-      p_link: "/parent",
-    });
+    const { data: nCount, error: noteError } = await notifyWithPush({ schoolId: schoolId, recipientIds: recipientIds, kind: "sickbay", title: title, body: body, link: "/parent" });
     if (noteError) {
       noteErrorMsg = `Event recorded, but the parent alert could not be written in-portal: ${noteError.message}`;
     } else {
