@@ -6,6 +6,7 @@ import { useParams, usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { btnCls, Card, inputCls, labelCls, PageHeader } from "@/components/ui";
+import { EmergencyAlarmSender } from "@/components/emergency-alarm";
 import {
   LOGO_ACCEPT_ATTR,
   NEWS_AUDIENCE_LABELS,
@@ -207,6 +208,7 @@ export default function NewsSection({
         sub="News and adverts from your school - posted by the school admin."
       />
       {msg && <p className="mb-4 text-sm font-medium text-royal">{msg}</p>}
+      {mode === "admin" && schoolId && <EmergencyAlarmSender schoolId={schoolId} />}
 
       {mode === "view" && items.length > 0 && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3">
