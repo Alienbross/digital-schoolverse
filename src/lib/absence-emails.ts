@@ -22,6 +22,7 @@
 import { supabase } from "@/lib/supabase";
 import { EMAIL_NOT_CONFIGURED, requestEmailSend } from "@/lib/email";
 import { fetchParentProfileIds } from "@/lib/parent-identity";
+import { requestPush } from "@/lib/push";
 import type { AbsenceEmailRow, Parent, Student } from "@/lib/types";
 
 export const ABSENCE_EMAIL_QUEUED = "Queued - no live email provider yet";
@@ -305,7 +306,16 @@ export async function queueAbsenceNotices(args: {
         });
       }
     }
-    if (notes.length > 0) await supabase.from("notifications").insert(notes);
+    if (notes.length > 0) {
+      await supabase.from("notifications").insert(notes);
+      // Phone push on top, grouped by the exact title written.
+      const byTitle = new Map<string, string[]>();
+      for (const n of notes) {
+        const t = String(n.title);
+        byTitle.set(t, [...(byTitle.get(t) ?? []), String(n.recipient_id)]);
+      }
+      for (const [t, ids] of byTitle) void requestPush(schoolId, ids, t);
+    }
   } catch {
     // In-app notice is a bonus only; the absence_emails row is the record.
   }
