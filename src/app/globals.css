@@ -397,3 +397,13 @@ button:active:not(:disabled) {
     transition: none !important;
   }
 }
+
+/* Emergency alarm overlay (0054): pulsing red, still for reduced motion. */
+.dsv-alarm-pulse { animation: dsv-alarm-pulse 1s ease-in-out infinite; }
+@keyframes dsv-alarm-pulse {
+  0%, 100% { background-color: #b91c1c; }
+  50% { background-color: #dc2626; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsv-alarm-pulse { animation: none; }
+}
