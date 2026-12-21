@@ -10,6 +10,7 @@ import type { School } from "@/lib/types";
 import { ThemeToggle } from "@/components/theme";
 import { SchoolLogo } from "@/components/school-logo";
 import NotificationsBell from "@/components/notifications-bell";
+import { EmergencyAlarmOverlay } from "@/components/emergency-alarm";
 import { PendingBanner } from "@/components/pending-banner";
 import { InstallAppButton, InstallBanner } from "@/components/install-app";
 
@@ -660,6 +661,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             {children}
           </div>
         </main>
+        <EmergencyAlarmOverlay />
       </div>
     </div>
   );
