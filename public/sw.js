@@ -32,6 +32,12 @@ self.addEventListener("push", (event) => {
       icon: data.icon || "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
       data: { link: data.link || "/" },
+      // Emergency alarm payloads ask to stay on screen and vibrate
+      // long; normal notifications carry none of these fields.
+      ...(data.requireInteraction ? { requireInteraction: true } : {}),
+      ...(data.renotify ? { renotify: true } : {}),
+      ...(data.tag ? { tag: data.tag } : {}),
+      ...(Array.isArray(data.vibrate) ? { vibrate: data.vibrate } : {}),
     }),
   );
 });
