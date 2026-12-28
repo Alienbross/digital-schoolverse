@@ -49,6 +49,7 @@ export const RESERVED_SLUGS = new Set([
   "assessments",
   "timetable",
   "duty-roster",
+  "staff-attendance",
 ]);
 
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
