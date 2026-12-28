@@ -5,7 +5,7 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { SchoolLogo } from "@/components/school-logo";
 import PasswordInput from "@/components/password-input";
-import { btnCls, Card, ConfigBanner, inputCls, labelCls, PageHeader } from "@/components/ui";
+import { btnCls, Card, ConfigBanner, Toast, inputCls, labelCls, PageHeader, textErrorCls, textSuccessCls } from "@/components/ui";
 import {
   PENDING_REGISTRATION_KEY,
   fetchRegistrationStatus,
@@ -32,6 +32,35 @@ const ROLE_BLURB: Record<RegisterRole, string> = {
   parent:
     "Parents register last, once pupils are in. Add your child or children below - by admission number, or by name and class - and your account waits for the school admin (or senior staff) to approve it.",
 };
+
+/** Turn a raw Supabase / Postgres registration error into a plain
+ *  message the person can act on (QA item 8). Raw error text is
+ *  never shown: anything unrecognised gets the fallback. */
+function friendlyRegisterError(
+  raw?: string | null,
+  fallback = "Something went wrong while registering. Please try again. If it keeps happening, ask the school admin for help.",
+): string {
+  const text = (raw ?? "").toLowerCase();
+  if (/already (been )?registered|user already exists|already exists|duplicate|23505|unique constraint/.test(text)) {
+    return "This email is already registered. Try signing in instead, or use a different email address.";
+  }
+  if (/weak password|password.*(at least|too short|should be|must be)|at least \d+ characters/.test(text)) {
+    return "That password is too weak. Use at least 8 characters.";
+  }
+  if (/invalid.*email|email.*invalid|unable to validate|invalid format/.test(text)) {
+    return "That email address does not look valid. Check it and try again.";
+  }
+  if (/failed to fetch|fetch failed|load failed|network|timeout|timed out|connection/.test(text)) {
+    return "We could not reach the school portal. Check your internet connection and try again.";
+  }
+  if (/rate limit|too many/.test(text)) {
+    return "Too many attempts just now. Wait a few minutes, then try again.";
+  }
+  if (/email not confirmed|not confirmed/.test(text)) {
+    return "Please confirm your email first - check your inbox for the confirmation link, then sign in.";
+  }
+  return fallback;
+}
 
 /** Public self-registration for one role at one school:
  *  /<slug>/register/teacher, /<slug>/register/student,
@@ -79,7 +108,9 @@ export default function RegisterForm({
   const [studentClass, setStudentClass] = useState("");
   const [matchedPupil, setMatchedPupil] = useState<PupilMatch | null>(null);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState<{ text: string; kind: "success" | "error" } | null>(null);
+  const showMsg = (text: string, kind: "success" | "error" = "error") =>
+    setMsg({ text, kind });
   const [done, setDone] = useState(false);
   const [preVerified, setPreVerified] = useState(false);
   const [admissionNoOut, setAdmissionNoOut] = useState("");
@@ -125,15 +156,15 @@ export default function RegisterForm({
   const addPupilByAdmission = async () => {
     if (!status || !admissionNo.trim()) return;
     setBusy(true);
-    setMsg("");
+    setMsg(null);
     const { pupil, error } = await findPupilByAdmission(status.school.id, admissionNo);
     setBusy(false);
     if (error) {
-      setMsg(`Could not look up that pupil: ${error}`);
+      showMsg(friendlyRegisterError(error, "Could not look up that pupil. Please try again."));
       return;
     }
     if (!pupil) {
-      setMsg(
+      showMsg(
         `No pupil with admission number "${admissionNo.trim()}" in ${status.school.name}. Check the number - it looks like DSV/2026/0001.`,
       );
       return;
@@ -144,7 +175,7 @@ export default function RegisterForm({
   const addPupilByName = async () => {
     if (!status || !pupilFirst.trim() || !pupilLast.trim()) return;
     setBusy(true);
-    setMsg("");
+    setMsg(null);
     const { pupils: found, error } = await findPupilsByName(
       status.school.id,
       pupilFirst,
@@ -153,17 +184,17 @@ export default function RegisterForm({
     );
     setBusy(false);
     if (error) {
-      setMsg(`Could not look up that pupil: ${error}`);
+      showMsg(friendlyRegisterError(error, "Could not look up that pupil. Please try again."));
       return;
     }
     if (found.length === 0) {
-      setMsg(
+      showMsg(
         `No pupil called "${pupilFirst.trim()} ${pupilLast.trim()}"${pupilClass ? " in that class" : ""} in ${status.school.name}. Check the spelling, or use the admission number.`,
       );
       return;
     }
     if (found.length > 1) {
-      setMsg(
+      showMsg(
         `More than one pupil is called "${pupilFirst.trim()} ${pupilLast.trim()}". Use the admission number to pick the right one.`,
       );
       return;
@@ -179,7 +210,7 @@ export default function RegisterForm({
 
   const addPupil = (pupil: PupilMatch, input: PupilInput) => {
     if (pupils.some((p) => "student_id" in p && "student_id" in input && p.student_id === input.student_id)) {
-      setMsg(`${pupil.first_name} ${pupil.last_name} is already added below.`);
+      showMsg(`${pupil.first_name} ${pupil.last_name} is already added below.`);
       return;
     }
     setPupils((prev) => [
@@ -192,7 +223,7 @@ export default function RegisterForm({
     setAdmissionNo("");
     setPupilFirst("");
     setPupilLast("");
-    setMsg(`${pupil.first_name} ${pupil.last_name} added - the school will check this link before approval.`);
+    showMsg(`${pupil.first_name} ${pupil.last_name} added - the school will check this link before approval.`, "success");
   };
 
   // Student lookup: find the pre-uploaded record and show the name
@@ -200,15 +231,15 @@ export default function RegisterForm({
   const lookupStudentById = async () => {
     if (!status || !studentIdInput.trim()) return;
     setBusy(true);
-    setMsg("");
+    setMsg(null);
     const { pupil, error } = await findPupilByAdmission(status.school.id, studentIdInput);
     setBusy(false);
     if (error) {
-      setMsg(`Could not look up that student ID: ${error}`);
+      showMsg(friendlyRegisterError(error, "Could not look up that student ID. Please try again."));
       return;
     }
     if (!pupil) {
-      setMsg(
+      showMsg(
         `No pupil with student ID "${studentIdInput.trim()}" in ${status.school.name}. Check the ID - it looks like DSV/2026/0001 - or register as a new pupil below.`,
       );
       return;
@@ -216,13 +247,13 @@ export default function RegisterForm({
     setMatchedPupil(pupil);
     setFirstName(pupil.first_name);
     setLastName(pupil.last_name);
-    setMsg(`Found you: ${pupil.first_name} ${pupil.last_name}${pupil.class_name ? ` · ${pupil.class_name}` : ""}. Check it is you, then set your password below.`);
+    showMsg(`Found you: ${pupil.first_name} ${pupil.last_name}${pupil.class_name ? ` · ${pupil.class_name}` : ""}. Check it is you, then set your password below.`, "success");
   };
 
   const lookupStudentByName = async () => {
     if (!status || !studentFirst.trim() || !studentLast.trim()) return;
     setBusy(true);
-    setMsg("");
+    setMsg(null);
     const { pupils: found, error } = await findPupilsByName(
       status.school.id,
       studentFirst,
@@ -231,17 +262,17 @@ export default function RegisterForm({
     );
     setBusy(false);
     if (error) {
-      setMsg(`Could not look up that name: ${error}`);
+      showMsg(friendlyRegisterError(error, "Could not look up that name. Please try again."));
       return;
     }
     if (found.length === 0) {
-      setMsg(
+      showMsg(
         `No pupil called "${studentFirst.trim()} ${studentLast.trim()}"${studentClass ? " in that class" : ""} in ${status.school.name}. Check the spelling exactly as written, or register as a new pupil below.`,
       );
       return;
     }
     if (found.length > 1) {
-      setMsg(
+      showMsg(
         `More than one pupil is called "${studentFirst.trim()} ${studentLast.trim()}". Use your student ID to pick the right one.`,
       );
       return;
@@ -250,7 +281,7 @@ export default function RegisterForm({
     setMatchedPupil(pupil);
     setFirstName(pupil.first_name);
     setLastName(pupil.last_name);
-    setMsg(`Found you: ${pupil.first_name} ${pupil.last_name}${pupil.class_name ? ` · ${pupil.class_name}` : ""}. Check it is you, then set your password below.`);
+    showMsg(`Found you: ${pupil.first_name} ${pupil.last_name}${pupil.class_name ? ` · ${pupil.class_name}` : ""}. Check it is you, then set your password below.`, "success");
   };
 
   const clearMatchedPupil = () => {
@@ -260,44 +291,44 @@ export default function RegisterForm({
     setStudentIdInput("");
     setStudentFirst("");
     setStudentLast("");
-    setMsg("");
+    setMsg(null);
   };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!status) return;
     if (firstName.trim().length < 2 || lastName.trim().length < 2) {
-      setMsg("Enter your first and last name.");
+      showMsg("Enter your first and last name.");
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setMsg("Enter a valid email address.");
+      showMsg("Enter a valid email address.");
       return;
     }
     if (role === "student" && studentMode !== "manual" && !matchedPupil) {
-      setMsg("Look up your record first - by student ID, or by your name as written.");
+      showMsg("Look up your record first - by student ID, or by your name as written.");
       return;
     }
     if (role === "student" && studentMode === "manual" && !classId) {
-      setMsg("Choose your class.");
+      showMsg("Choose your class.");
       return;
     }
     if (role === "parent" && pupils.length === 0) {
-      setMsg("Add at least one pupil below - by admission number, or by name and class.");
+      showMsg("Add at least one pupil below - by admission number, or by name and class.");
       return;
     }
     if (!user) {
       if (password.length < 8) {
-        setMsg("Use at least 8 characters for your password.");
+        showMsg("Use at least 8 characters for your password.");
         return;
       }
       if (password !== confirm) {
-        setMsg("The two passwords do not match.");
+        showMsg("The two passwords do not match.");
         return;
       }
     }
     setBusy(true);
-    setMsg("");
+    setMsg(null);
 
     // Teacher picks: one pick per subject chosen, or one class-only
     // pick when no subject is ticked for that class.
@@ -339,7 +370,7 @@ export default function RegisterForm({
     const finish = (res: { ok: boolean; error?: string; admission_no?: unknown; pre_verified?: unknown; status?: unknown }) => {
       setBusy(false);
       if (!res.ok) {
-        setMsg(res.error ?? "Could not complete your registration.");
+        showMsg(friendlyRegisterError(res.error));
         return;
       }
       if (typeof res.admission_no === "string") setAdmissionNoOut(res.admission_no);
@@ -364,7 +395,7 @@ export default function RegisterForm({
       },
     });
     if (error) {
-      setMsg(`Could not create your account: ${error.message}`);
+      showMsg(friendlyRegisterError(error.message));
       setBusy(false);
       return;
     }
@@ -379,9 +410,10 @@ export default function RegisterForm({
       } catch {
         /* ignore */
       }
-      setMsg(
+      showMsg(
         "Account created - check your email and confirm it, then sign in. " +
           "Your registration will finish automatically when you sign in.",
+        "success",
       );
       setBusy(false);
       return;
@@ -497,7 +529,7 @@ export default function RegisterForm({
 
       {phaseOpen && (
         <div className="max-w-lg">
-          {msg && <p className="mb-4 text-sm font-medium text-royal">{msg}</p>}
+          <Toast message={msg?.text ?? null} kind={msg?.kind} onDismiss={() => setMsg(null)} />
           <Card>
             <form onSubmit={submit} className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
@@ -774,10 +806,36 @@ export default function RegisterForm({
                   <div>
                     <label className={labelCls}>Choose a password</label>
                     <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" />
+                    <ul className="mt-1 space-y-0.5 text-xs" aria-label="Password requirements">
+                      <li className={password.length >= 8 ? textSuccessCls : "text-slate-500"}>
+                        <span aria-hidden="true">{password.length >= 8 ? "✓" : "○"}</span>{" "}
+                        At least 8 characters
+                      </li>
+                    </ul>
                   </div>
                   <div>
                     <label className={labelCls}>Repeat password</label>
                     <PasswordInput value={confirm} onChange={setConfirm} autoComplete="new-password" />
+                    <ul className="mt-1 space-y-0.5 text-xs" aria-label="Password match">
+                      <li
+                        className={
+                          confirm.length > 0 && password === confirm
+                            ? textSuccessCls
+                            : confirm.length > 0
+                              ? textErrorCls
+                              : "text-slate-500"
+                        }
+                      >
+                        <span aria-hidden="true">
+                          {confirm.length > 0 && password === confirm
+                            ? "✓"
+                            : confirm.length > 0
+                              ? "×"
+                              : "○"}
+                        </span>{" "}
+                        Both passwords match
+                      </li>
+                    </ul>
                   </div>
                 </>
               )}
