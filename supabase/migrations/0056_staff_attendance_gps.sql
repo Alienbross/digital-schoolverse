@@ -31,6 +31,24 @@
 -- fix does not lock real staff out. Records with accuracy worse
 -- than 50 m are flagged low_accuracy for the admin board.
 --
+-- Staff may clock in at ANY time of day - resumption time and
+-- grace only decide the On time / Late label, never block. The
+-- only gates are: inside the radius (when location is required),
+-- one record per day, active staff account, not marked on leave.
+-- Clock-out is optional per school (clock_out_enabled, default
+-- off): when off, the portal hides the button and the RPC
+-- refuses clock-out; the clock-in record alone is complete.
+-- The platform owner (super admin) can set a school's radius
+-- from the Mother Board - the settings policies below already
+-- allow is_platform_owner() insert/update on any school, same
+-- settings row the school admin edits, last writer wins.
+--
+-- Avatar clock-in reminder: claim_clockin_reminders stamps
+-- clockin_reminder_sent_on once per weekday after resumption +
+-- grace and returns staff profile ids not yet clocked in (and
+-- not on leave); the portal sends one bell + push per staff
+-- member that day, worded from the school AI avatar.
+--
 -- Morning late/absent summary: no cron in this project, so it is
 -- on-load like duty reminders. claim_staff_attendance_summary
 -- atomically stamps morning_summary_sent_on (once per day) and
@@ -50,6 +68,8 @@ create table if not exists public.staff_attendance_settings (
   longitude double precision check (longitude between -180 and 180),
   radius_m int not null default 200 check (radius_m between 20 and 5000),
   location_required boolean not null default true,
+  clock_out_enabled boolean not null default false,
+  clockin_reminder_sent_on date,
   allowed_methods text[] not null default array['location', 'manual']
     check (
       cardinality(allowed_methods) > 0
@@ -355,6 +375,9 @@ begin
   if not v_settings.enabled then
     raise exception 'Staff attendance is switched off for your school.';
   end if;
+  if not v_settings.clock_out_enabled then
+    raise exception 'Clock-out is not switched on for your school. Your clock-in record is complete.';
+  end if;
   select * into v_existing from public.staff_attendance
     where school_id = v_profile.school_id
       and attendance_date = v_today
@@ -474,6 +497,89 @@ end;
 $$;
 
 grant execute on function public.claim_staff_attendance_summary(uuid) to authenticated;
+
+-- ------------------------------------------------------- avatar clock-in reminder claim
+-- On-load, once per weekday at/after resumption + grace. Returns
+-- claimed=false when too early, already sent today, weekend, or
+-- attendance off/not set up. Saturday: only when the school
+-- timetable Saturday setting (migration 0055) is on - checked
+-- defensively so this still works if 0055 has not run.
+create or replace function public.claim_clockin_reminders(
+  p_school_id uuid
+)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_settings public.staff_attendance_settings%rowtype;
+  v_today date := (now() at time zone 'Africa/Lagos')::date;
+  v_now_lagos timestamp := now() at time zone 'Africa/Lagos';
+  v_claimed uuid;
+  v_recipients uuid[];
+  v_avatar text;
+  v_school_name text;
+  v_saturday boolean := false;
+begin
+  if not (
+    public.is_platform_owner()
+    or (public.my_school_id() = p_school_id
+        and public.my_role() in ('teacher', 'school_admin'))
+  ) then
+    return jsonb_build_object('claimed', false);
+  end if;
+  select * into v_settings from public.staff_attendance_settings
+    where school_id = p_school_id;
+  if v_settings.school_id is null or not v_settings.enabled
+     or extract(isodow from v_today) = 7
+     or v_now_lagos::time < v_settings.resumption_time
+          + make_interval(mins => v_settings.grace_minutes) then
+    return jsonb_build_object('claimed', false);
+  end if;
+  if extract(isodow from v_today) = 6 then
+    begin
+      execute 'select coalesce((select saturday from public.timetable_settings where school_id = $1), false)'
+        into v_saturday using p_school_id;
+    exception when undefined_table then
+      v_saturday := false;
+    end;
+    if not v_saturday then
+      return jsonb_build_object('claimed', false);
+    end if;
+  end if;
+  update public.staff_attendance_settings
+    set clockin_reminder_sent_on = v_today
+    where school_id = p_school_id
+      and clockin_reminder_sent_on is distinct from v_today
+    returning school_id into v_claimed;
+  if v_claimed is null then
+    return jsonb_build_object('claimed', false);
+  end if;
+  select array_agg(p.id) into v_recipients
+  from public.profiles p
+  where p.school_id = p_school_id
+    and p.role in ('teacher', 'school_admin')
+    and p.status = 'Active'
+    and not exists (
+      select 1 from public.staff_attendance a
+      where a.school_id = p_school_id
+        and a.attendance_date = v_today
+        and (a.profile_id = p.id
+             or (p.teacher_id is not null and a.teacher_id = p.teacher_id))
+        and (a.clock_in_at is not null or a.status = 'on_leave')
+    );
+  select ai_avatar, name into v_avatar, v_school_name
+    from public.schools where id = p_school_id;
+  return jsonb_build_object(
+    'claimed', true,
+    'date', v_today,
+    'recipient_ids', coalesce(to_jsonb(v_recipients), '[]'::jsonb),
+    'ai_avatar', v_avatar,
+    'school_name', v_school_name,
+    'resumption_time', to_char(v_settings.resumption_time, 'HH24:MI')
+  );
+end;
+$$;
+
+grant execute on function public.claim_clockin_reminders(uuid) to authenticated;
 
 -- ------------------------------------------------------- reserve route word
 alter table public.schools drop constraint if exists schools_slug_format;
