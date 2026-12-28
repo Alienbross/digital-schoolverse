@@ -14,6 +14,18 @@
 // distance - accuracy is within the radius; accuracy worse than
 // 50 m flags the record low_accuracy for the admin board.
 //
+// Staff can clock in at ANY time of day inside the radius -
+// resumption/grace only label On time vs Late, never block.
+// Clock-out is optional per school (clock_out_enabled, default
+// off); when off the button is hidden and the record is complete
+// with clock-in alone. The platform owner can set a school's
+// radius from the Mother Board (same settings row, last writer
+// wins). The school AI avatar prompts staff who have not clocked
+// in: in-app bubble in the clock card, plus one bell + push per
+// staff member per day claimed on-load after resumption + grace
+// (claim_clockin_reminders, no cron - if nobody opens the portal
+// that morning, the push does not send that day).
+//
 // Notifications: the staff member gets an on-screen confirmation
 // (toast with time + On time/Late) - no bell/push to self, that
 // would just buzz their own phone. Admins get one morning
@@ -27,6 +39,7 @@
 
 import { supabase } from "@/lib/supabase";
 import { notifyWithPush } from "@/lib/push";
+import { aiAvatarLabel } from "@/lib/ai-avatar";
 
 export const STAFF_ATTENDANCE_MIGRATION_MSG =
   "Staff attendance is not switched on yet. Ask the platform owner to run the latest database update (0056), then try again.";
@@ -42,8 +55,10 @@ export type StaffAttendanceSettings = {
   longitude: number | null;
   radius_m: number;
   location_required: boolean;
+  clock_out_enabled: boolean;
   allowed_methods: string[];
   morning_summary_sent_on: string | null;
+  clockin_reminder_sent_on: string | null;
 };
 
 export type StaffAttendanceRecord = {
@@ -268,5 +283,59 @@ export async function ensureStaffAttendanceSummary(schoolId: string): Promise<vo
     });
   } catch {
     // Summary is best-effort on load.
+  }
+}
+
+/** Lagos weekday: 1 = Monday ... 7 = Sunday. */
+export function lagosIsoDow(): number {
+  const d = new Date(Date.now() + 60 * 60 * 1000);
+  const dow = d.getUTCDay();
+  return dow === 0 ? 7 : dow;
+}
+
+/** "Monday, 28 Dec 2026" for today in Lagos. */
+export function lagosDateLabel(): string {
+  return new Date(Date.now() + 60 * 60 * 1000).toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/**
+ * Avatar clock-in reminder push. On-load claim-stamp
+ * (claim_clockin_reminders): first portal opened at/after
+ * resumption + grace on a school day claims the day and sends
+ * one bell + phone push to each staff member not yet clocked in
+ * and not on leave, worded from the school AI avatar. Max one
+ * per staff member per day. Best-effort, never throws, silent
+ * before migration 0056.
+ */
+export async function ensureClockInReminders(schoolId: string): Promise<void> {
+  try {
+    const { data, error } = await supabase.rpc("claim_clockin_reminders", {
+      p_school_id: schoolId,
+    });
+    if (error || !data) return;
+    const out = data as {
+      claimed?: boolean;
+      recipient_ids?: string[];
+      ai_avatar?: string | null;
+      resumption_time?: string;
+    };
+    if (!out.claimed || !out.recipient_ids?.length) return;
+    const avatar = aiAvatarLabel(out.ai_avatar);
+    await notifyWithPush({
+      schoolId,
+      recipientIds: out.recipient_ids,
+      kind: "staff_attendance",
+      title: `${avatar} reminder: you have not clocked in today`,
+      body: `Resumption was ${out.resumption_time ?? "this morning"}. Open the portal at school and tap Clock In - you can clock in any time today while you are inside the school area.`,
+      link: "/staff-attendance",
+    });
+  } catch {
+    // Reminder is best-effort on load.
   }
 }
