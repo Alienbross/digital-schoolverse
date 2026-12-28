@@ -29,7 +29,8 @@ import {
   loadTeacherReminders,
   type TeacherReminder,
 } from "@/lib/teacher-reminders";
-import TimetableView from "@/components/workspace/timetable-view";
+import TeacherTimetable from "@/components/workspace/teacher-timetable";
+import MyDuties from "@/components/workspace/my-duties";
 import MessagesPanel from "@/components/workspace/messages-panel";
 import ComplaintWizard from "@/components/workspace/complaint-wizard";
 import { notifyHomeworkGiven } from "@/lib/homework-reminders";
@@ -50,6 +51,7 @@ type Tab =
   | "lessons"
   | "homework"
   | "timetable"
+  | "duties"
   | "cbt"
   | "messages"
   | "complaints"
@@ -65,6 +67,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "lessons", label: "Lesson Notes" },
   { id: "homework", label: "Homework" },
   { id: "timetable", label: "Timetable" },
+  { id: "duties", label: "My Duties" },
   { id: "cbt", label: "CBT Practice Tests" },
   { id: "messages", label: "Messages" },
   { id: "complaints", label: "Complaints" },
@@ -592,10 +595,18 @@ export default function TeacherWorkspace() {
       )}
 
       {tab === "timetable" && !isPending && (
-        <TimetableView
+        <TeacherTimetable
           schoolId={schoolId ?? ""}
-          classIds={myClassIds}
+          teacherId={teacherId ?? null}
           classNames={Object.fromEntries(classes.map((c) => [c.id, c.name]))}
+          subjectNames={Object.fromEntries(subjects.map((x) => [x.id, x.name]))}
+        />
+      )}
+
+      {tab === "duties" && !isPending && (
+        <MyDuties
+          schoolId={schoolId ?? ""}
+          teacherId={teacherId ?? null}
           teacherNames={teacherNames}
         />
       )}
