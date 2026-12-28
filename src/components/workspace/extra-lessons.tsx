@@ -10,7 +10,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { WEEKDAYS } from "@/lib/roles";
@@ -59,6 +59,9 @@ export default function ExtraLessons({
   const [students, setStudents] = useState<{ id: string; first_name: string; last_name: string }[]>([]);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  // Ref guard as well as the busy state: a fast double tap can fire
+  // twice before React re-renders the disabled button.
+  const busyRef = useRef(false);
   // New lesson form (teacher).
   const [subjectId, setSubjectId] = useState("");
   const [day, setDay] = useState("Monday");
@@ -127,6 +130,7 @@ export default function ExtraLessons({
 
   const offerLesson = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busyRef.current) return;
     if (!teacherId) {
       setMsg("Your login is not linked to a teacher record yet - ask the school admin to link it.");
       return;
@@ -135,6 +139,7 @@ export default function ExtraLessons({
       setMsg("The end time must be after the start time.");
       return;
     }
+    busyRef.current = true;
     setBusy(true);
     const { error } = await supabase.from("extra_lessons").insert({
       school_id: schoolId,
@@ -146,8 +151,17 @@ export default function ExtraLessons({
       status: "Open",
     });
     setMsg(error ? `Could not offer the lesson: ${error.message}` : "Lesson offered - parents can now see it and enrol their child.");
+    busyRef.current = false;
     setBusy(false);
-    if (!error) load();
+    if (!error) {
+      // Reset the form so the same lesson is not offered twice by
+      // tapping again, and the next offer starts clean.
+      setSubjectId("");
+      setDay("Monday");
+      setStartTime("15:00");
+      setEndTime("16:00");
+      load();
+    }
   };
 
   const closeLesson = async (lesson: ExtraLesson) => {
@@ -169,11 +183,13 @@ export default function ExtraLessons({
   };
 
   const enrol = async (lesson: ExtraLesson) => {
+    if (busyRef.current) return;
     const childId = enrolChild[lesson.id];
     if (!parentId || !childId) {
       setMsg("Pick which child to enrol first.");
       return;
     }
+    busyRef.current = true;
     setBusy(true);
     const { error } = await supabase.from("extra_lesson_enrolments").upsert(
       {
@@ -190,8 +206,12 @@ export default function ExtraLessons({
         ? `Could not enrol: ${error.message}`
         : `${studentName(childId)} enrolled for ${subjectName(lesson.subject_id)} on ${lesson.day_of_week} - free, no payment.`,
     );
+    busyRef.current = false;
     setBusy(false);
-    if (!error) load();
+    if (!error) {
+      setEnrolChild((prev) => ({ ...prev, [lesson.id]: "" }));
+      load();
+    }
   };
 
   const cancelEnrolment = async (enrolment: ExtraLessonEnrolment) => {
