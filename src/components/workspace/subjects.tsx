@@ -12,6 +12,7 @@ import {
   labelCls,
   PageHeader,
 } from "@/components/ui";
+import { friendlyError } from "@/lib/friendly-error";
 
 export default function Subjects() {
   const { schoolId, profile, loading: authLoading } = useAuth();
@@ -60,7 +61,15 @@ export default function Subjects() {
     e.preventDefault();
     if (!school || !name.trim()) return;
     const { error } = await supabase.from("subjects").insert({ school_id: school.id, name: name.trim() });
-    setMsg(error ? `Could not add subject: ${error.message}` : `Subject ${name.trim()} added.`);
+    if (error) {
+      // Keep what was typed so it can be corrected, not re-typed.
+      setMsg(friendlyError(error, {
+        duplicate: `A subject called "${name.trim()}" already exists. Pick a different name, or check the subject list.`,
+        fallback: "Could not add the subject. Please try again.",
+      }));
+      return;
+    }
+    setMsg(`Subject ${name.trim()} added.`);
     setName("");
     load();
   };
@@ -76,7 +85,14 @@ export default function Subjects() {
       subject_id: subjectId,
       teacher_id: teacherId || null,
     });
-    setMsg(error ? `Could not assign: ${error.message}` : "Subject assigned to class.");
+    if (error) {
+      setMsg(friendlyError(error, {
+        duplicate: "That subject is already assigned to this class.",
+        fallback: "Could not assign the subject. Please try again.",
+      }));
+      return;
+    }
+    setMsg("Subject assigned to class.");
     load();
   };
 
