@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useAuth, useCanManage } from "@/lib/auth";
-import { Card, ConfigBanner, PageHeader, btnCls, inputCls, labelCls } from "@/components/ui";
+import { Card, ConfigBanner, PageHeader, Toast, btnCls, inputCls, labelCls } from "@/components/ui";
 import {
   fetchTeacherProfiles,
   saveTeacherBio,
@@ -29,7 +29,7 @@ export default function TeacherProfilesSection({
   const [state, setState] = useState("loading");
   const [bios, setBios] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState<{ text: string; kind: "success" | "error" } | null>(null);
 
   const myTeacherId = profile?.teacher_id ?? null;
   const isAdmin = canManage;
@@ -51,12 +51,12 @@ export default function TeacherProfilesSection({
 
   const saveBio = async (t: TeacherProfileView) => {
     setSavingId(t.teacherId);
-    setMsg("");
+    setMsg(null);
     const res = await saveTeacherBio(t.teacherId, bios[t.teacherId] ?? "");
     if (!res.ok) {
-      setMsg(`Could not save: ${res.error ?? "unknown error"}`);
+      setMsg({ text: `Could not save: ${res.error ?? "unknown error"}`, kind: "error" });
     } else {
-      setMsg(`Bio saved for ${t.name}.`);
+      setMsg({ text: `Bio saved for ${t.name}.`, kind: "success" });
       setTeachers((prev) =>
         prev.map((x) =>
           x.teacherId === t.teacherId
@@ -135,7 +135,7 @@ export default function TeacherProfilesSection({
           ))}
         </div>
       )}
-      {msg && <p className="mt-3 text-sm font-medium text-royal">{msg}</p>}
+      <Toast message={msg?.text ?? null} kind={msg?.kind} onDismiss={() => setMsg(null)} />
     </div>
   );
 }
