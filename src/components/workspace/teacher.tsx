@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
@@ -15,7 +15,7 @@ import {
   todayStr,
   type AttendanceStatus,
 } from "@/lib/roles";
-import { btnCls, Card, ConfigBanner, inputCls, labelCls, PageHeader } from "@/components/ui";
+import { btnCls, Card, ConfigBanner, inputCls, labelCls, PageHeader, Toast } from "@/components/ui";
 import { LockedNotice } from "@/components/pending-banner";
 import ApprovalsList from "@/components/workspace/approvals";
 import ClassRegistrationLinkButton from "@/components/class-registration-link-button";
@@ -81,7 +81,27 @@ type AiDraft = {
   content: string;
   status: string;
   created_at: string;
+  class_id?: string | null;
+  subject_id?: string | null;
 };
+
+// Shared toast message state for this workspace: setMsg infers the
+// kind from the wording unless a kind is passed explicitly.
+function useToastMsg() {
+  const [msg, setMsgState] = useState("");
+  const [msgKind, setMsgKind] = useState<"success" | "error">("success");
+  const setMsg = (text: string, kind?: "success" | "error") => {
+    setMsgState(text);
+    setMsgKind(
+      kind ??
+        (/could not|please|not linked|still unmarked|out of range|no current term|nothing to save|write the question|enter a topic|pick a pupil|needs a current term/i.test(text)
+          ? "error"
+          : "success"),
+    );
+  };
+  const clearMsg = () => setMsgState("");
+  return { msg, msgKind, setMsg, clearMsg };
+}
 
 const AI_NOTE =
   "Demo draft - no live AI is connected. This is a template draft built from the details you entered. Review it, edit it, and approve it before using it. AI never changes a grade.";
@@ -109,7 +129,15 @@ export default function TeacherWorkspace() {
   const [classSubjects, setClassSubjects] = useState<ClassSubject[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [term, setTerm] = useState<Term | null>(null);
-  const [msg, setMsg] = useState("");
+  const { msg, msgKind, setMsg, clearMsg } = useToastMsg();
+  // A message belongs to the tab it was shown on - clear it when
+  // the teacher switches tabs so it does not follow them around.
+  useEffect(() => {
+    clearMsg();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+  const [complaintRefresh, setComplaintRefresh] = useState(0);
+  const [remindersRefresh, setRemindersRefresh] = useState(0);
   // Classes (and subjects) this teacher picked themself at
   // registration (migration 0011) - they count as classes taught.
   const [myPicks, setMyPicks] = useState<TeacherClassPick[]>([]);
@@ -191,7 +219,7 @@ export default function TeacherWorkspace() {
       setRemindersLoaded(true);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schoolId, teacherId, term?.id, classes.length, classSubjects.length, students.length, msg]);
+  }, [schoolId, teacherId, term?.id, classes.length, classSubjects.length, students.length, remindersRefresh]);
 
   /* eslint-disable react-hooks/set-state-in-effect -- prefill from the loaded record, as elsewhere in this codebase */
   useEffect(() => {
@@ -251,6 +279,10 @@ export default function TeacherWorkspace() {
 
   const savePicks = async () => {
     if (!teacherId) return;
+    if (baseLoaded && !me && !isPreview) {
+      setMsg("Your teacher record is not linked yet - ask your school admin to link it.", "error");
+      return;
+    }
     const picks: { class_id: string; subject_id: string | null }[] = editPickedClasses.flatMap((cId) => {
       const subs = editPickedSubjects[cId] ?? [];
       return subs.length > 0
@@ -300,7 +332,7 @@ export default function TeacherWorkspace() {
         ) : (
           <Card>
             <p className="text-sm text-slate-500">
-              Your login is not linked to a teacher record yet. Ask your school admin to link your account to your teacher record (via an invite), then sign in again.
+              Your teacher record is not linked yet - ask your school admin to link it.
             </p>
           </Card>
         )}
@@ -366,7 +398,12 @@ export default function TeacherWorkspace() {
           {countNeedingAttentionToday(reminders)} task{countNeedingAttentionToday(reminders) === 1 ? "" : "s"} need{countNeedingAttentionToday(reminders) === 1 ? "s" : ""} your attention today - see Reminders →
         </button>
       )}
-      {msg && <p className="mb-4 text-sm font-medium text-royal">{msg}</p>}
+      <Toast message={msg || null} kind={msgKind} onDismiss={clearMsg} />
+      {baseLoaded && teacherId && !me && !isPreview && (
+        <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
+          Your teacher record is not linked yet - ask your school admin to link it.
+        </div>
+      )}
       {isPending && tab !== "classes" && (
         <LockedNotice what="This part of the teacher workspace" />
       )}
@@ -437,7 +474,13 @@ export default function TeacherWorkspace() {
             );
           })}
           </div>
-          {!isPreview && (
+          {!isPreview && baseLoaded && !me ? (
+            <Card>
+              <p className="text-sm text-slate-500">
+                Your teacher record is not linked yet - ask your school admin to link it.
+              </p>
+            </Card>
+          ) : !isPreview && (
             <Card>
               <h2 className="font-semibold">Classes I teach</h2>
               <p className="mt-1 text-sm text-slate-500">
@@ -515,7 +558,7 @@ export default function TeacherWorkspace() {
           myClasses={myClasses}
           pupilsOf={pupilsOf}
           term={term}
-          onSaved={() => setMsg("Register saved.")}
+          onSaved={() => setRemindersRefresh((n) => n + 1)}
         />
       )}
 
@@ -578,8 +621,9 @@ export default function TeacherWorkspace() {
             reporterName={me ? `${me.first_name} ${me.last_name}` : ""}
             studentOptions={students.filter((s) => myClassIds.includes(s.class_id ?? "")).map((s) => s.id)}
             studentLabels={pupilLabels}
+            onSubmitted={() => setComplaintRefresh((n) => n + 1)}
           />
-          <ComplaintList schoolId={schoolId ?? ""} pupilLabels={pupilLabels} />
+          <ComplaintList schoolId={schoolId ?? ""} pupilLabels={pupilLabels} refreshKey={complaintRefresh} />
         </div>
       )}
 
@@ -627,7 +671,7 @@ function AttendanceSection({
   // saved on the register row and copied into the parent email.
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [loaded, setLoaded] = useState(false);
-  const [msg, setMsg] = useState("");
+  const { msg, msgKind, setMsg, clearMsg } = useToastMsg();
   const [saving, setSaving] = useState(false);
   const [logRefresh, setLogRefresh] = useState(0);
   const pupils = pupilsOf(classId);
@@ -758,7 +802,7 @@ function AttendanceSection({
         </div>
       </div>
       {term && <p className="mb-3 text-xs text-slate-500">Term: {term.session} - {term.name}</p>}
-      {msg && <p className="mb-3 text-sm font-medium text-royal">{msg}</p>}
+      <Toast message={msg || null} kind={msgKind} onDismiss={clearMsg} />
       {!loaded ? (
         <p className="text-sm text-slate-500">Loading register…</p>
       ) : pupils.length === 0 ? (
@@ -824,7 +868,7 @@ function ScoresSection({
   const [classId, setClassId] = useState(myClasses[0]?.id ?? "");
   const [subjectId, setSubjectId] = useState("");
   const [rows, setRows] = useState<Record<string, ScoreRow>>({});
-  const [msg, setMsg] = useState("");
+  const { msg, msgKind, setMsg, clearMsg } = useToastMsg();
   const [saving, setSaving] = useState(false);
   const subjects = subjectsOf(classId);
   const pupils = pupilsOf(classId);
@@ -965,7 +1009,7 @@ function ScoresSection({
         <p className="mb-3 text-xs text-amber-700">No current term is set - scores need a current term. Ask the school admin to mark one current in School Setup.</p>
       )}
       {anyInvalid && <p className="mb-3 text-sm font-semibold text-red-700">Out-of-range scores are highlighted red and block saving.</p>}
-      {msg && <p className="mb-3 text-sm font-medium text-royal">{msg}</p>}
+      <Toast message={msg || null} kind={msgKind} onDismiss={clearMsg} />
       {pupils.length === 0 ? (
         <p className="text-sm text-slate-500">No pupils in this class yet.</p>
       ) : (
@@ -1033,47 +1077,106 @@ function LessonNotesSection({
   const [topic, setTopic] = useState("");
   const [objectives, setObjectives] = useState("");
   const [drafts, setDrafts] = useState<AiDraft[]>([]);
-  const [msg, setMsg] = useState("");
+  const { msg, msgKind, setMsg, clearMsg } = useToastMsg();
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const subjects = subjectsOf(classId);
+  const myClassIdsKey = myClasses.map((c) => c.id).join(",");
 
   const load = async () => {
+    // ai_drafts has no teacher_id column, so scope the list to the
+    // classes this teacher teaches instead of every school draft.
+    const classIds = myClassIdsKey ? myClassIdsKey.split(",") : [];
+    if (classIds.length === 0) {
+      setDrafts([]);
+      return;
+    }
     const { data } = await supabase
       .from("ai_drafts")
       .select("*")
       .eq("school_id", schoolId)
       .eq("kind", "lesson_notes")
+      .in("class_id", classIds)
       .order("created_at", { ascending: false })
       .limit(20);
     setDrafts((data as AiDraft[] | null) ?? []);
   };
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [schoolId]);
+  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [schoolId, myClassIdsKey]);
   useEffect(() => {
     if (subjects.length > 0 && !subjectId) setSubjectId(subjects[0].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subjects]);
 
+  const cancelEdit = () => {
+    setEditingId(null);
+    setTitle(""); setTopic(""); setObjectives("");
+  };
+
+  // Load a saved draft back into the form. Topic and objectives are
+  // read back out of the saved note text.
+  const startEdit = (d: AiDraft) => {
+    const topicMatch = d.content.match(/^Topic: (.*)$/m);
+    const objMatch = d.content.match(/Objectives:\n([\s\S]*?)\n\n1\. Introduction/);
+    const savedObjectives = (objMatch?.[1] ?? "").trim();
+    setEditingId(d.id);
+    setTitle(d.title);
+    setTopic(topicMatch?.[1]?.trim() ?? "");
+    setObjectives(savedObjectives === "(add your objectives)" ? "" : savedObjectives);
+    if (d.class_id) setClassId(d.class_id);
+    if (d.subject_id) setSubjectId(d.subject_id);
+    clearMsg();
+  };
+
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !topic.trim()) return;
-    const content = `Lesson: ${title.trim()}\nTopic: ${topic.trim()}\nObjectives:\n${objectives.trim() || "(add your objectives)"}\n\n1. Introduction - what pupils should already know.\n2. Main teaching - explain the topic in small steps, with examples.\n3. Class activity - pupils practise together.\n4. Assessment - quick questions to check understanding.\n5. Homework - set from the Homework tab.`;
-    const { error } = await supabase.from("ai_drafts").insert({
-      school_id: schoolId,
-      kind: "lesson_notes",
-      title: title.trim(),
-      content,
-      status: "Draft",
-      class_id: classId || null,
-      subject_id: subjectId || null,
-    });
-    setMsg(error ? `Could not save: ${error.message}` : "Lesson note draft saved.");
-    setTitle(""); setTopic(""); setObjectives("");
-    load();
+    if (savingRef.current) return;
+    if (!title.trim() || !topic.trim()) {
+      setMsg("Please add a lesson title and a topic before saving.", "error");
+      return;
+    }
+    // Objectives are optional in this form, so a blank box saves
+    // blank - no placeholder text is baked into the note.
+    const content = `Lesson: ${title.trim()}\nTopic: ${topic.trim()}\nObjectives:\n${objectives.trim()}\n\n1. Introduction - what pupils should already know.\n2. Main teaching - explain the topic in small steps, with examples.\n3. Class activity - pupils practise together.\n4. Assessment - quick questions to check understanding.\n5. Homework - set from the Homework tab.`;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const { error } = editingId
+        ? await supabase
+            .from("ai_drafts")
+            .update({
+              title: title.trim(),
+              content,
+              class_id: classId || null,
+              subject_id: subjectId || null,
+            })
+            .eq("id", editingId)
+        : await supabase.from("ai_drafts").insert({
+            school_id: schoolId,
+            kind: "lesson_notes",
+            title: title.trim(),
+            content,
+            status: "Draft",
+            class_id: classId || null,
+            subject_id: subjectId || null,
+          });
+      if (error) {
+        setMsg(`Could not save: ${error.message}`, "error");
+        return;
+      }
+      setMsg(editingId ? "Lesson note draft updated." : "Lesson note draft saved.");
+      cancelEdit();
+      load();
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <Card>
-        <h2 className="mb-3 font-semibold">New lesson note</h2>
+        <h2 className="mb-3 font-semibold">{editingId ? "Edit lesson note" : "New lesson note"}</h2>
         <p className="mb-3 text-xs text-slate-500">Saved as a draft you can edit later.</p>
         <form onSubmit={save} className="space-y-3">
           <div>
@@ -1091,9 +1194,18 @@ function LessonNotesSection({
           <div><label className={labelCls}>Lesson title</label><input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
           <div><label className={labelCls}>Topic</label><input className={inputCls} value={topic} onChange={(e) => setTopic(e.target.value)} /></div>
           <div><label className={labelCls}>Objectives (one per line)</label><textarea className={inputCls} rows={3} value={objectives} onChange={(e) => setObjectives(e.target.value)} /></div>
-          <button className={btnCls}>Save draft</button>
+          <div className="flex flex-wrap gap-2">
+            <button className={btnCls} disabled={saving}>
+              {saving ? "Saving..." : editingId ? "Save changes" : "Save draft"}
+            </button>
+            {editingId && (
+              <button type="button" className="rounded-lg border border-line px-4 py-2 text-sm font-semibold" onClick={cancelEdit} disabled={saving}>
+                Cancel edit
+              </button>
+            )}
+          </div>
         </form>
-        {msg && <p className="mt-3 text-sm font-medium text-royal">{msg}</p>}
+        <Toast message={msg || null} kind={msgKind} onDismiss={clearMsg} />
       </Card>
       <Card>
         <h2 className="mb-3 font-semibold">My lesson note drafts</h2>
@@ -1101,8 +1213,15 @@ function LessonNotesSection({
           <ul className="space-y-2 text-sm">
             {drafts.map((d) => (
               <li key={d.id} className="rounded-lg bg-mist px-3 py-2">
-                <strong>{d.title}</strong> <span className="text-xs text-slate-500">· {d.status} · {new Date(d.created_at).toLocaleDateString()}</span>
+                <strong>{d.title}</strong> <span className="text-xs text-slate-500">- {d.status} - {new Date(d.created_at).toLocaleDateString()}</span>
                 <p className="mt-1 whitespace-pre-wrap text-slate-600">{d.content}</p>
+                <button
+                  className="mt-1 text-xs font-semibold text-royal"
+                  onClick={() => startEdit(d)}
+                  disabled={saving}
+                >
+                  {editingId === d.id ? "Editing this draft" : "Edit"}
+                </button>
               </li>
             ))}
           </ul>
@@ -1130,7 +1249,9 @@ function HomeworkSection({
   const [due, setDue] = useState("");
   const [list, setList] = useState<{ id: string; title: string; instructions: string | null; due_date: string | null; status: string; class_id: string; subject_id: string | null }[]>([]);
   const [subjectsAll, setSubjectsAll] = useState<Record<string, string>>({});
-  const [msg, setMsg] = useState("");
+  const { msg, msgKind, setMsg, clearMsg } = useToastMsg();
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const subjects = subjectsOf(classId);
 
   const load = async () => {
@@ -1154,19 +1275,35 @@ function HomeworkSection({
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !classId) return;
-    const { error } = await supabase.from("homework_assignments").insert({
-      school_id: schoolId,
-      class_id: classId,
-      subject_id: subjectId || null,
-      teacher_id: teacherId,
-      term_id: term?.id ?? null,
-      title: title.trim(),
-      instructions: instructions.trim() || null,
-      due_date: due || null,
-      status: "Active",
-    });
-    if (!error) {
+    // Guard first, before any insert or notification, so a double
+    // click cannot set the homework (or notify parents) twice.
+    if (savingRef.current) return;
+    if (!title.trim() || !classId) {
+      setMsg("Please add a homework title and pick a class first.", "error");
+      return;
+    }
+    if (!due) {
+      setMsg("Please choose a due date - homework needs a due date so pupils know when to hand it in.", "error");
+      return;
+    }
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const { error } = await supabase.from("homework_assignments").insert({
+        school_id: schoolId,
+        class_id: classId,
+        subject_id: subjectId || null,
+        teacher_id: teacherId,
+        term_id: term?.id ?? null,
+        title: title.trim(),
+        instructions: instructions.trim() || null,
+        due_date: due,
+        status: "Active",
+      });
+      if (error) {
+        setMsg(`Could not set homework: ${error.message}`, "error");
+        return;
+      }
       // In-portal notice to the pupils in the class and their
       // parents (migration 0026 helper, via the notify RPC).
       await notifyHomeworkGiven({
@@ -1175,12 +1312,15 @@ function HomeworkSection({
         subject_id: subjectId || null,
         teacher_id: teacherId,
         title: title.trim(),
-        due_date: due || null,
+        due_date: due,
       });
+      setMsg("Homework set - pupils in the class will see it in their workspace.");
+      setTitle(""); setInstructions(""); setDue("");
+      load();
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
-    setMsg(error ? `Could not set homework: ${error.message}` : "Homework set - pupils in the class will see it in their workspace.");
-    setTitle(""); setInstructions(""); setDue("");
-    load();
   };
 
   const archive = async (id: string) => {
@@ -1192,7 +1332,7 @@ function HomeworkSection({
     <div className="grid gap-4 md:grid-cols-2">
       <Card>
         <h2 className="mb-3 font-semibold">Set homework</h2>
-        <form onSubmit={add} className="space-y-3">
+        <form onSubmit={add} noValidate className="space-y-3">
           <div>
             <label className={labelCls}>Class</label>
             <select className={inputCls} value={classId} onChange={(e) => { setClassId(e.target.value); setSubjectId(""); }}>
@@ -1208,10 +1348,10 @@ function HomeworkSection({
           </div>
           <div><label className={labelCls}>Title</label><input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Maths exercise 4, questions 1–10" /></div>
           <div><label className={labelCls}>Instructions</label><textarea className={inputCls} rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} /></div>
-          <div><label className={labelCls}>Due date</label><input type="date" className={inputCls} value={due} onChange={(e) => setDue(e.target.value)} /></div>
-          <button className={btnCls}>Set homework</button>
+          <div><label className={labelCls}>Due date *</label><input type="date" required className={inputCls} value={due} onChange={(e) => setDue(e.target.value)} /></div>
+          <button className={btnCls} disabled={saving}>{saving ? "Setting homework..." : "Set homework"}</button>
         </form>
-        {msg && <p className="mt-3 text-sm font-medium text-royal">{msg}</p>}
+        <Toast message={msg || null} kind={msgKind} onDismiss={clearMsg} />
       </Card>
       <Card>
         <h2 className="mb-3 font-semibold">Homework I have set</h2>
@@ -1255,7 +1395,11 @@ function CbtBuilderSection({
   const [q, setQ] = useState("");
   const [opts, setOpts] = useState(["", "", "", ""]);
   const [correct, setCorrect] = useState(0);
-  const [msg, setMsg] = useState("");
+  const { msg, msgKind, setMsg, clearMsg } = useToastMsg();
+  const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
+  const [addingQuestion, setAddingQuestion] = useState(false);
+  const addingQuestionRef = useRef(false);
   const subjects = subjectsOf(classId);
 
   const load = async () => {
@@ -1281,7 +1425,14 @@ function CbtBuilderSection({
 
   const createTest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !classId) return;
+    if (creatingRef.current) return;
+    if (!title.trim() || !classId) {
+      setMsg("Please add a test title and pick a class first.", "error");
+      return;
+    }
+    creatingRef.current = true;
+    setCreating(true);
+    try {
     const { data, error } = await supabase.from("cbt_tests").insert({
       school_id: schoolId,
       class_id: classId,
@@ -1292,31 +1443,47 @@ function CbtBuilderSection({
       status: "Published",
     }).select("id").single();
     if (error || !data) {
-      setMsg(`Could not create the test: ${error?.message ?? "unknown error"}`);
+      setMsg(`Could not create the test: ${error?.message ?? "unknown error"}`, "error");
       return;
     }
     setMsg("Practice test published - add questions below.");
     setTitle("");
     setOpenTest((data as { id: string }).id);
     load();
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
+    }
   };
 
   const addQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (addingQuestionRef.current) return;
     if (!openTest || !q.trim() || opts.some((o) => !o.trim())) {
-      setMsg("Write the question and all four options first.");
+      setMsg("Write the question and all four options first.", "error");
       return;
     }
-    const { error } = await supabase.from("cbt_questions").insert({
-      test_id: openTest,
-      question: q.trim(),
-      options: opts.map((o) => o.trim()),
-      correct_index: correct,
-      marks: 1,
-    });
-    setMsg(error ? `Could not add the question: ${error.message}` : "Question added.");
-    setQ(""); setOpts(["", "", "", ""]); setCorrect(0);
-    load();
+    addingQuestionRef.current = true;
+    setAddingQuestion(true);
+    try {
+      const { error } = await supabase.from("cbt_questions").insert({
+        test_id: openTest,
+        question: q.trim(),
+        options: opts.map((o) => o.trim()),
+        correct_index: correct,
+        marks: 1,
+      });
+      if (error) {
+        setMsg(`Could not add the question: ${error.message}`, "error");
+        return;
+      }
+      setMsg("Question added.");
+      setQ(""); setOpts(["", "", "", ""]); setCorrect(0);
+      load();
+    } finally {
+      addingQuestionRef.current = false;
+      setAddingQuestion(false);
+    }
   };
 
   return (
@@ -1340,9 +1507,9 @@ function CbtBuilderSection({
           </div>
           <div><label className={labelCls}>Title</label><input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Fractions practice" /></div>
           <div><label className={labelCls}>Time limit (minutes, blank = none)</label><input className={inputCls} value={minutes} inputMode="numeric" onChange={(e) => setMinutes(e.target.value)} /></div>
-          <button className={btnCls}>Publish practice test</button>
+          <button className={btnCls} disabled={creating}>{creating ? "Publishing..." : "Publish practice test"}</button>
         </form>
-        {msg && <p className="mt-3 text-sm font-medium text-royal">{msg}</p>}
+        <Toast message={msg || null} kind={msgKind} onDismiss={clearMsg} />
       </Card>
       <Card>
         <h2 className="mb-3 font-semibold">My practice tests</h2>
@@ -1367,7 +1534,7 @@ function CbtBuilderSection({
                       </div>
                     ))}
                     <p className="text-xs text-slate-500">Tick the radio next to the correct answer.</p>
-                    <button className={btnCls}>Add question</button>
+                    <button className={btnCls} disabled={addingQuestion}>{addingQuestion ? "Adding..." : "Add question"}</button>
                   </form>
                 )}
               </li>
@@ -1382,10 +1549,11 @@ function CbtBuilderSection({
 // ---------------------------------------------------------------- complaints list
 
 function ComplaintList({
-  schoolId, pupilLabels,
+  schoolId, pupilLabels, refreshKey = 0,
 }: {
   schoolId: string;
   pupilLabels: Record<string, string>;
+  refreshKey?: number;
 }) {
   const [rows, setRows] = useState<{ id: string; reference: string; subject: string | null; category: string; priority: string; status: string; student_id: string | null; created_at: string }[]>([]);
   useEffect(() => {
@@ -1399,7 +1567,7 @@ function ComplaintList({
       setRows((data as typeof rows | null) ?? []);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schoolId]);
+  }, [schoolId, refreshKey]);
   // Teachers see the school's recent complaints here; resolving is
   // done by the school admin, and the status updates here.
   return (
@@ -1449,7 +1617,7 @@ function AiAssistantSection({
   const [pupilId, setPupilId] = useState("");
   const [count, setCount] = useState("5");
   const [drafts, setDrafts] = useState<AiDraft[]>([]);
-  const [msg, setMsg] = useState("");
+  const { msg, msgKind, setMsg, clearMsg } = useToastMsg();
   const [aiLive, setAiLive] = useState(false);
   const [busy, setBusy] = useState(false);
   const subjects = subjectsOf(classId);
@@ -1634,7 +1802,7 @@ function AiAssistantSection({
           )}
         </div>
         <button className={`${btnCls} mt-3`} onClick={generate} disabled={busy}>{busy ? "Drafting..." : "Draft it"}</button>
-        {msg && <p className="mt-3 text-sm font-medium text-royal">{msg}</p>}
+        <Toast message={msg || null} kind={msgKind} onDismiss={clearMsg} />
       </Card>
       <Card>
         <h2 className="mb-3 font-semibold">My AI drafts</h2>
