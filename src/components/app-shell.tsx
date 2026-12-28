@@ -12,7 +12,7 @@ import { SchoolLogo } from "@/components/school-logo";
 import NotificationsBell from "@/components/notifications-bell";
 import { EmergencyAlarmOverlay } from "@/components/emergency-alarm";
 import { PendingBanner } from "@/components/pending-banner";
-import { ensureStaffAttendanceSummary } from "@/lib/staff-attendance";
+import { ensureClockInReminders, ensureStaffAttendanceSummary } from "@/lib/staff-attendance";
 import { InstallAppButton, InstallBanner } from "@/components/install-app";
 
 const SCHOOL_NAV = [
@@ -279,6 +279,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       /* storage unavailable - the claim stamp still guards repeats */
     }
     void ensureStaffAttendanceSummary(schoolId);
+    void ensureClockInReminders(schoolId);
   }, [authed, loading, user, schoolId, profile]);
 
   // Public pages (login / invite / reset password): plain shell.
