@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { btnCls, Card, ConfigBanner, inputCls, labelCls, PageHeader } from "@/components/ui";
 import {
@@ -15,12 +15,17 @@ import {
   fetchSchoolClasses,
   fetchVoteResults,
   fetchVotesForUser,
+  formatVoteDateTime,
   isVoteOpen,
+  lagosLocalToIso,
+  nowLagosLocalInputValue,
+  voteStatus,
   uploadVoteOptionImage,
   VOTE_IMAGE_ACCEPT_ATTR,
   type AdminVoteResults,
   type AudienceType,
   type SchoolClass,
+  type VoteComputedStatus,
   type VoteResult,
   type VoteWithOptions,
   type VotingUser,
@@ -37,8 +42,19 @@ export default function VotingSection({
   mode: "admin" | "vote";
 }) {
   const { profile, loading: authLoading } = useAuth();
-  const [openVotes, setOpenVotes] = useState<VoteWithOptions[]>([]);
-  const [closedVotes, setClosedVotes] = useState<VoteWithOptions[]>([]);
+  const [votes, setVotes] = useState<VoteWithOptions[]>([]);
+  // Re-render every 30 seconds so a vote flips to open or closed on
+  // an already-open page when its time boundary passes.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  // Lists follow the computed status (open / close times), not the
+  // stored status alone - the same voteStatus isVoteOpen uses.
+  const openVotes = votes.filter((v) => voteStatus(v, now) === "open");
+  const upcomingVotes = votes.filter((v) => voteStatus(v, now) === "upcoming");
+  const closedVotes = votes.filter((v) => voteStatus(v, now) === "closed");
   const [votedIds, setVotedIds] = useState<string[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -55,6 +71,7 @@ export default function VotingSection({
   const [classId, setClassId] = useState("");
   const [opensAt, setOpensAt] = useState("");
   const [closesAt, setClosesAt] = useState("");
+  const [dateError, setDateError] = useState("");
   const [optionNames, setOptionNames] = useState<string[]>(["", ""]);
   const [optionImages, setOptionImages] = useState<(string | null)[]>([null, null]);
   const [uploading, setUploading] = useState(false);
@@ -82,9 +99,9 @@ export default function VotingSection({
   const load = async () => {
     if (!user) return;
     const classIds = await fetchClassIdsForUser(user);
-    const { open, closed, votedVoteIds } = await fetchVotesForUser(schoolId, user, classIds);
-    setOpenVotes(open);
-    setClosedVotes(closed);
+    const { votes: all, votedVoteIds } = await fetchVotesForUser(schoolId, user, classIds);
+    setVotes(all);
+    setNow(new Date());
     setVotedIds(votedVoteIds);
     if (mode === "admin") setClasses(await fetchSchoolClasses(schoolId));
     setLoaded(true);
@@ -135,7 +152,8 @@ export default function VotingSection({
     if (!r) return null;
     const v = r.vote;
     const fmtDateTime = (iso: string | null) =>
-      iso ? new Date(iso).toLocaleString() : "Not set";
+      iso ? formatVoteDateTime(iso) : "Not set";
+    const computed = voteStatus(v, now);
     return (
       <div className="mt-3 rounded-xl border border-line bg-mist p-3">
         <p className="text-sm font-semibold">Results - {r.total} vote{r.total === 1 ? "" : "s"} in total</p>
@@ -143,7 +161,7 @@ export default function VotingSection({
           <li>Created: {fmtDateTime(v.created_at)}</li>
           <li>Opens: {fmtDateTime(v.opens_at)}</li>
           <li>Closes: {fmtDateTime(v.closes_at)}</li>
-          <li>Status: {v.status}{v.status === "Open" && isVoteOpen(v) ? " - voting is open now" : ""}</li>
+          <li>Status: {computed === "open" ? "Open - voting is open now" : computed === "upcoming" ? "Upcoming - voting has not opened yet" : "Closed"}</li>
           <li>{v.anonymous ? "Anonymous - voters are not shown, only totals." : "Not anonymous - who voted is listed below."}</li>
         </ul>
         {r.total === 0 ? (
@@ -187,7 +205,7 @@ export default function VotingSection({
                     {w.option_name ?? "Unknown option"}
                   </span>
                   <span className="text-xs text-slate-500">
-                    {new Date(w.voted_at).toLocaleString()}
+                    {formatVoteDateTime(w.voted_at)}
                   </span>
                 </li>
               ))}
@@ -198,9 +216,13 @@ export default function VotingSection({
     );
   };
 
+  const resultsAttempted = useRef<Set<string>>(new Set());
   useEffect(() => {
     closedVotes.forEach((v) => {
-      if (!results[v.id]) loadResults(v.id);
+      if (!results[v.id] && !resultsAttempted.current.has(v.id)) {
+        resultsAttempted.current.add(v.id);
+        loadResults(v.id);
+      }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [closedVotes]);
@@ -235,6 +257,23 @@ export default function VotingSection({
   const submitVote = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg("");
+    // The fields hold Africa/Lagos wall-clock time; convert to the
+    // correct instant before saving, or the vote shifts by an hour.
+    const opensIso = opensAt ? lagosLocalToIso(opensAt) : null;
+    const closesIso = closesAt ? lagosLocalToIso(closesAt) : null;
+    if ((opensAt && !opensIso) || (closesAt && !closesIso)) {
+      setDateError("Check the opening and closing times - one of them is not a valid date.");
+      return;
+    }
+    if (opensIso && closesIso && closesIso <= opensIso) {
+      setDateError("The closing time must be after the opening time.");
+      return;
+    }
+    if (closesIso && new Date(closesIso) <= new Date()) {
+      setDateError("Pick a closing time in the future - that time has already passed.");
+      return;
+    }
+    setDateError("");
     const res = await createVote({
       schoolId,
       title,
@@ -242,8 +281,8 @@ export default function VotingSection({
       anonymous,
       audienceType: audience,
       classId: audienceNeedsClass(audience) ? classId || null : null,
-      opensAt: opensAt || null,
-      closesAt: closesAt || null,
+      opensAt: opensIso,
+      closesAt: closesIso,
       options: optionNames.map((name, i) => ({ name, imageUrl: optionImages[i] ?? null })),
     });
     if (!res.ok) {
@@ -262,6 +301,7 @@ export default function VotingSection({
     setClassId("");
     setOpensAt("");
     setClosesAt("");
+    setDateError("");
     setOptionNames(["", ""]);
     setOptionImages([null, null]);
     load();
@@ -312,8 +352,7 @@ export default function VotingSection({
     return cls ? `${base} - ${cls.name}` : base;
   };
 
-  const fmtDate = (iso: string | null) =>
-    iso ? new Date(iso).toLocaleString() : "No date set";
+  const fmtDate = (iso: string | null) => formatVoteDateTime(iso);
 
   const renderResults = (vote: VoteWithOptions) => {
     const r = results[vote.id];
@@ -350,7 +389,7 @@ export default function VotingSection({
 
   const renderOptionsForVoting = (vote: VoteWithOptions) => {
     const voted = votedIds.includes(vote.id);
-    const open = isVoteOpen(vote);
+    const open = isVoteOpen(vote, now);
     return (
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
         {vote.options.map((option) => (
@@ -378,6 +417,85 @@ export default function VotingSection({
           </div>
         ))}
       </div>
+    );
+  };
+
+  const statusBadge = (status: VoteComputedStatus) => (
+    <span
+      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+        status === "open"
+          ? "bg-green-100 text-green-700"
+          : status === "upcoming"
+            ? "bg-amber-100 text-amber-700"
+            : "bg-slate-200 text-slate-600"
+      }`}
+    >
+      {status === "open" ? "Open now" : status === "upcoming" ? "Upcoming" : "Closed"}
+    </span>
+  );
+
+  /** One open or upcoming vote card. Upcoming votes show when voting
+   *  starts and take no ballots yet; the 30-second tick moves the
+   *  card into the open list by itself when the time comes. */
+  const renderActiveVote = (vote: VoteWithOptions, status: "open" | "upcoming") => {
+    const voted = votedIds.includes(vote.id);
+    return (
+      <Card key={vote.id}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="font-semibold">{vote.title} {statusBadge(status)}</h3>
+            {vote.question && <p className="mt-1 text-sm text-slate-600">{vote.question}</p>}
+            <p className="mt-1 text-xs text-slate-500">
+              {audienceLabel(vote)}
+              {vote.anonymous ? " · Anonymous" : ""}
+              {" · "}Opens: {fmtDate(vote.opens_at)} · Closes: {fmtDate(vote.closes_at)}
+            </p>
+          </div>
+          {mode === "admin" && (
+            <div className="flex shrink-0 gap-2">
+              <button
+                className={btnCls}
+                disabled={adminResultsBusy === vote.id}
+                onClick={() => void toggleAdminView(vote.id)}
+              >
+                {viewingId === vote.id ? "Hide" : "View"}
+              </button>
+              <button className={btnCls} disabled={busyId === vote.id} onClick={() => doClose(vote)}>
+                Close
+              </button>
+              <button
+                className="rounded-lg border border-line px-3 py-2 text-sm font-semibold text-red-600"
+                disabled={busyId === vote.id}
+                onClick={() => doDelete(vote)}
+              >
+                Delete
+              </button>
+            </div>
+          )}
+        </div>
+        {mode === "admin" && renderAdminResults(vote)}
+        {mode === "vote" && status === "upcoming" && (
+          <p className="mt-3 text-sm text-slate-500">
+            Voting has not opened yet - it opens {fmtDate(vote.opens_at)}.
+          </p>
+        )}
+        {mode === "vote" && status === "open" && (
+          <>
+            {renderOptionsForVoting(vote)}
+            {voted && (
+              <p className="mt-3 text-sm font-medium text-royal">
+                You voted - results show when the vote closes.
+              </p>
+            )}
+          </>
+        )}
+        {mode === "admin" && (
+          <p className="mt-3 text-sm text-slate-500">
+            {vote.options.length} option{vote.options.length === 1 ? "" : "s"} ·{" "}
+            {vote.options.map((o) => o.name).join(", ")}
+          </p>
+        )}
+      </Card>
     );
   };
 
@@ -465,8 +583,9 @@ export default function VotingSection({
                 <input
                   className={inputCls}
                   type="datetime-local"
+                  min={nowLagosLocalInputValue(now)}
                   value={opensAt}
-                  onChange={(e) => setOpensAt(e.target.value)}
+                  onChange={(e) => { setOpensAt(e.target.value); setDateError(""); }}
                 />
               </div>
               <div>
@@ -474,11 +593,17 @@ export default function VotingSection({
                 <input
                   className={inputCls}
                   type="datetime-local"
+                  min={opensAt && opensAt > nowLagosLocalInputValue(now) ? opensAt : nowLagosLocalInputValue(now)}
                   value={closesAt}
-                  onChange={(e) => setClosesAt(e.target.value)}
+                  onChange={(e) => { setClosesAt(e.target.value); setDateError(""); }}
                 />
               </div>
             </div>
+            <p className="text-xs text-slate-500">
+              Times are Africa/Lagos time. Leave Opens blank to open straight away;
+              leave Closes blank and close the vote by hand when voting ends.
+            </p>
+            {dateError && <p className="text-sm font-medium text-red-600">{dateError}</p>}
             <div>
               <span className={labelCls}>Who can see who voted</span>
               <div className="space-y-2">
@@ -578,68 +703,14 @@ export default function VotingSection({
         {openVotes.length === 0 && (
           <p className="text-sm text-slate-500">No open votes right now.</p>
         )}
-        {openVotes.map((vote) => {
-          const voted = votedIds.includes(vote.id);
-          const open = isVoteOpen(vote);
-          return (
-            <Card key={vote.id}>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h3 className="font-semibold">{vote.title}</h3>
-                  {vote.question && <p className="mt-1 text-sm text-slate-600">{vote.question}</p>}
-                  <p className="mt-1 text-xs text-slate-500">
-                    {audienceLabel(vote)}
-                    {vote.anonymous ? " · Anonymous" : ""}
-                    {" · "}Opens: {fmtDate(vote.opens_at)} · Closes: {fmtDate(vote.closes_at)}
-                  </p>
-                </div>
-                {mode === "admin" && (
-                  <div className="flex shrink-0 gap-2">
-                    <button
-                      className={btnCls}
-                      disabled={adminResultsBusy === vote.id}
-                      onClick={() => void toggleAdminView(vote.id)}
-                    >
-                      {viewingId === vote.id ? "Hide" : "View"}
-                    </button>
-                    <button className={btnCls} disabled={busyId === vote.id} onClick={() => doClose(vote)}>
-                      Close
-                    </button>
-                    <button
-                      className="rounded-lg border border-line px-3 py-2 text-sm font-semibold text-red-600"
-                      disabled={busyId === vote.id}
-                      onClick={() => doDelete(vote)}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                )}
-              </div>
-              {mode === "admin" && renderAdminResults(vote)}
-              {mode === "vote" && (
-                <>
-                  {renderOptionsForVoting(vote)}
-                  {voted && (
-                    <p className="mt-3 text-sm font-medium text-royal">
-                      You voted - results show when the vote closes.
-                    </p>
-                  )}
-                  {!voted && !open && (
-                    <p className="mt-3 text-sm text-slate-500">
-                      This vote is not open for voting yet, or its closing time has passed.
-                    </p>
-                  )}
-                </>
-              )}
-              {mode === "admin" && (
-                <p className="mt-3 text-sm text-slate-500">
-                  {vote.options.length} option{vote.options.length === 1 ? "" : "s"} ·{" "}
-                  {vote.options.map((o) => o.name).join(", ")}
-                </p>
-              )}
-            </Card>
-          );
-        })}
+        {openVotes.map((vote) => renderActiveVote(vote, "open"))}
+
+        {upcomingVotes.length > 0 && (
+          <>
+            <h2 className="pt-2 font-semibold">Upcoming votes</h2>
+            {upcomingVotes.map((vote) => renderActiveVote(vote, "upcoming"))}
+          </>
+        )}
 
         <h2 className="pt-2 font-semibold">Closed votes - results</h2>
         {closedVotes.length === 0 && (
@@ -649,7 +720,7 @@ export default function VotingSection({
           <Card key={vote.id}>
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="font-semibold">{vote.title}</h3>
+                <h3 className="font-semibold">{vote.title} {statusBadge("closed")}</h3>
                 {vote.question && <p className="mt-1 text-sm text-slate-600">{vote.question}</p>}
                 <p className="mt-1 text-xs text-slate-500">
                   {audienceLabel(vote)}
