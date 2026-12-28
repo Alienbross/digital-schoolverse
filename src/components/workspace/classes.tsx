@@ -13,6 +13,7 @@ import {
   PageHeader,
 } from "@/components/ui";
 import ClassRegistrationLinkButton from "@/components/class-registration-link-button";
+import { friendlyError } from "@/lib/friendly-error";
 
 export default function Classes() {
   const { schoolId, profile, loading: authLoading } = useAuth();
@@ -66,7 +67,15 @@ export default function Classes() {
       capacity: capacity ? Number(capacity) : null,
       class_teacher_id: teacherId || null,
     });
-    setMsg(error ? `Could not add class: ${error.message}` : `Class ${name.trim()} added.`);
+    if (error) {
+      // Keep what was typed so it can be corrected, not re-typed.
+      setMsg(friendlyError(error, {
+        duplicate: `A class called "${name.trim()}" already exists. Pick a different name, or check the class list below.`,
+        fallback: "Could not add the class. Please try again.",
+      }));
+      return;
+    }
+    setMsg(`Class ${name.trim()} added.`);
     setName(""); setArm(""); setCapacity("");
     load();
   };
@@ -79,7 +88,14 @@ export default function Classes() {
       name: branchName.trim(),
       is_main: branches.length === 0,
     });
-    setMsg(error ? `Could not add branch: ${error.message}` : `Branch ${branchName.trim()} added.`);
+    if (error) {
+      setMsg(friendlyError(error, {
+        duplicate: `A branch called "${branchName.trim()}" already exists. Pick a different name, or check the branch list below.`,
+        fallback: "Could not add the branch. Please try again.",
+      }));
+      return;
+    }
+    setMsg(`Branch ${branchName.trim()} added.`);
     setBranchName("");
     load();
   };
