@@ -11,7 +11,29 @@ import {
   inputCls,
   labelCls,
   PageHeader,
+  SearchSelect,
 } from "@/components/ui";
+import { friendlyError } from "@/lib/friendly-error";
+
+// Same email pattern the registration form uses (register-form.tsx).
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Phone is optional, but when filled it must look like a real
+ *  number: digits with an optional leading +, 7-15 digits once
+ *  spaces and dashes are stripped (Nigerian and international). */
+function phoneProblem(value: string): string {
+  const v = value.trim();
+  if (!v) return "";
+  return /^\+?\d{7,15}$/.test(v.replace(/[\s-]/g, ""))
+    ? ""
+    : "Enter a valid phone number, e.g. 0803 123 4567 or +234 803 123 4567.";
+}
+
+function emailProblem(value: string): string {
+  const v = value.trim();
+  if (!v) return "";
+  return EMAIL_RE.test(v) ? "" : "Enter a valid email address, e.g. name@example.com.";
+}
 
 export default function Parents() {
   const { schoolId, profile, loading: authLoading } = useAuth();
@@ -25,6 +47,8 @@ export default function Parents() {
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [phoneError, setPhoneError] = useState("");
+  const [emailError, setEmailError] = useState("");
   const [linkParent, setLinkParent] = useState("");
   const [linkStudent, setLinkStudent] = useState("");
   const [relationship, setRelationship] = useState("Mother");
@@ -64,6 +88,12 @@ export default function Parents() {
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!school || !firstName.trim() || !lastName.trim()) return;
+    // Phone and email are optional, but a filled-in one must be valid.
+    const pErr = phoneProblem(phone);
+    const eErr = emailProblem(email);
+    setPhoneError(pErr);
+    setEmailError(eErr);
+    if (pErr || eErr) return;
     const { error } = await supabase.from("parents").insert({
       school_id: school.id,
       first_name: firstName.trim(),
@@ -71,8 +101,17 @@ export default function Parents() {
       phone: phone.trim() || null,
       email: email.trim() || null,
     });
-    setMsg(error ? `Could not add parent: ${error.message}` : "Parent added.");
+    if (error) {
+      // Keep what was typed so it can be corrected, not re-typed.
+      setMsg(friendlyError(error, {
+        duplicate: "A parent with those details already exists.",
+        fallback: "Could not add the parent. Please try again.",
+      }));
+      return;
+    }
+    setMsg("Parent added.");
     setFirstName(""); setLastName(""); setPhone(""); setEmail("");
+    setPhoneError(""); setEmailError("");
     load();
   };
 
@@ -87,7 +126,16 @@ export default function Parents() {
       student_id: linkStudent,
       relationship,
     });
-    setMsg(error ? `Could not link: ${error.message}` : "Parent linked to child.");
+    if (error) {
+      setMsg(friendlyError(error, {
+        duplicate: "This parent is already linked to this child.",
+        fallback: "Could not link the parent to the child. Please try again.",
+      }));
+      return;
+    }
+    setMsg("Parent linked to child.");
+    setLinkParent("");
+    setLinkStudent("");
     load();
   };
 
@@ -135,24 +183,60 @@ export default function Parents() {
                 <div><label className={labelCls}>First name</label><input className={inputCls} value={firstName} onChange={(e) => setFirstName(e.target.value)} /></div>
                 <div><label className={labelCls}>Last name</label><input className={inputCls} value={lastName} onChange={(e) => setLastName(e.target.value)} /></div>
               </div>
-              <div><label className={labelCls}>Phone</label><input className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
-              <div><label className={labelCls}>Email</label><input className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+              <div>
+                <label className={labelCls}>Phone (optional)</label>
+                <input
+                  className={inputCls}
+                  type="tel"
+                  autoComplete="tel"
+                  value={phone}
+                  onChange={(e) => { setPhone(e.target.value); if (phoneError) setPhoneError(phoneProblem(e.target.value)); }}
+                  onBlur={() => setPhoneError(phoneProblem(phone))}
+                  aria-invalid={!!phoneError}
+                />
+                {phoneError && <p className="mt-1 text-xs font-medium text-red-600">{phoneError}</p>}
+              </div>
+              <div>
+                <label className={labelCls}>Email (optional)</label>
+                <input
+                  className={inputCls}
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => { setEmail(e.target.value); if (emailError) setEmailError(emailProblem(e.target.value)); }}
+                  onBlur={() => setEmailError(emailProblem(email))}
+                  aria-invalid={!!emailError}
+                />
+                {emailError && <p className="mt-1 text-xs font-medium text-red-600">{emailError}</p>}
+              </div>
               <button className={btnCls} disabled={!isSupabaseConfigured || readOnly}>Add parent</button>
             </form>
           </Card>
           <Card>
             <h2 className="mb-3 font-semibold">Link parent to child</h2>
             <form onSubmit={link} className="space-y-3">
-              <div><label className={labelCls}>Parent</label>
-                <select className={inputCls} value={linkParent} onChange={(e) => setLinkParent(e.target.value)}>
-                  <option value="">- Pick a parent -</option>
-                  {parents.map((p) => <option key={p.id} value={p.id}>{p.first_name} {p.last_name}</option>)}
-                </select></div>
-              <div><label className={labelCls}>Child</label>
-                <select className={inputCls} value={linkStudent} onChange={(e) => setLinkStudent(e.target.value)}>
-                  <option value="">- Pick a pupil -</option>
-                  {students.map((s) => <option key={s.id} value={s.id}>{s.first_name} {s.last_name} ({s.admission_no})</option>)}
-                </select></div>
+              <SearchSelect
+                label="Parent"
+                value={linkParent}
+                onChange={setLinkParent}
+                placeholder="- Pick a parent -"
+                required
+                options={parents.map((p) => ({
+                  value: p.id,
+                  label: `${p.first_name} ${p.last_name}${p.phone ? ` (${p.phone})` : ""}`,
+                }))}
+              />
+              <SearchSelect
+                label="Child"
+                value={linkStudent}
+                onChange={setLinkStudent}
+                placeholder="- Pick a pupil -"
+                required
+                options={students.map((s) => ({
+                  value: s.id,
+                  label: `${s.first_name} ${s.last_name} (${s.admission_no})`,
+                }))}
+              />
               <div><label className={labelCls}>Relationship</label>
                 <select className={inputCls} value={relationship} onChange={(e) => setRelationship(e.target.value)}>
                   <option>Mother</option><option>Father</option><option>Guardian</option>
