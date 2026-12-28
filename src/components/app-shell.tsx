@@ -12,6 +12,7 @@ import { SchoolLogo } from "@/components/school-logo";
 import NotificationsBell from "@/components/notifications-bell";
 import { EmergencyAlarmOverlay } from "@/components/emergency-alarm";
 import { PendingBanner } from "@/components/pending-banner";
+import { ensureStaffAttendanceSummary } from "@/lib/staff-attendance";
 import { InstallAppButton, InstallBanner } from "@/components/install-app";
 
 const SCHOOL_NAV = [
@@ -22,6 +23,7 @@ const SCHOOL_NAV = [
   { href: "/classes", label: "Classes & Arms" },
   { href: "/timetable", label: "Timetable" },
   { href: "/duty-roster", label: "Duty Roster" },
+  { href: "/staff-attendance", label: "Staff Attendance" },
   { href: "/subjects", label: "Subjects" },
   { href: "/students", label: "Students" },
   { href: "/assessments", label: "Assessments" },
@@ -67,6 +69,7 @@ const TEACHER_NAV = [
   { href: "/teacher", label: "Teacher workspace" },
   { href: "/teacher?tab=timetable", label: "My Timetable" },
   { href: "/teacher?tab=duties", label: "My Duties" },
+  { href: "/staff-attendance", label: "Staff Attendance" },
   { href: "/teacher?tab=ai", label: "AI Teacher Assistant" },
   { href: "/votes", label: "Voting" },
   { href: "/news", label: "School News" },
@@ -260,6 +263,23 @@ export default function AppShell({ children }: { children: ReactNode }) {
     if (!authed || loading || isPublic(pathname)) return;
     if (!user) router.replace(base ? `${base}/login` : "/login");
   }, [authed, loading, user, pathname, router, base]);
+
+  // Staff attendance morning summary (migration 0056): on-load,
+  // once per session, staff roles only. The RPC claim stamp makes
+  // it once per day school-wide; before 0056 it fails silently.
+  // Fire-and-forget so page load never waits on it.
+  useEffect(() => {
+    if (!authed || loading || !user || !schoolId) return;
+    if (profile?.role !== "teacher" && profile?.role !== "school_admin") return;
+    const key = `dsv-staff-summary-${schoolId}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch {
+      /* storage unavailable - the claim stamp still guards repeats */
+    }
+    void ensureStaffAttendanceSummary(schoolId);
+  }, [authed, loading, user, schoolId, profile]);
 
   // Public pages (login / invite / reset password): plain shell.
   if (isPublic(pathname)) {
