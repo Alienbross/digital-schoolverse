@@ -13,6 +13,7 @@ import {
   inputCls,
   labelCls,
   PageHeader,
+  Toast,
 } from "@/components/ui";
 
 export default function Setup() {
@@ -37,7 +38,8 @@ export default function Setup() {
   const [daySetupFee, setDaySetupFee] = useState("");
   const [boardingSetupFee, setBoardingSetupFee] = useState("");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState<{ text: string; kind: "success" | "error" } | null>(null);
+  const showMsg = (text: string, kind: "success" | "error") => setMsg({ text, kind });
 
   const load = async () => {
     const schoolQuery = schoolId
@@ -77,12 +79,13 @@ export default function Setup() {
     e.preventDefault();
     if (!name.trim()) return;
     setBusy(true);
-    setMsg("");
+    setMsg(null);
     const payload = { name: name.trim(), motto: motto.trim() || null, email: email.trim() || null, phone: phone.trim() || null };
     const { error } = school
       ? await supabase.from("schools").update(payload).eq("id", school.id)
       : await supabase.from("schools").insert(payload);
-    setMsg(error ? `Could not save: ${error.message}` : "School profile saved.");
+    if (error) showMsg(`Could not save: ${error.message}`, "error");
+    else showMsg("School profile saved.", "success");
     setBusy(false);
     load();
   };
@@ -90,7 +93,7 @@ export default function Setup() {
   const addTerm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!school) {
-      setMsg("Save the school profile first.");
+      showMsg("Save the school profile first.", "error");
       return;
     }
     setBusy(true);
@@ -100,7 +103,8 @@ export default function Setup() {
       name: termName.trim(),
       is_current: terms.length === 0,
     });
-    setMsg(error ? `Could not add term: ${error.message}` : "Term added.");
+    if (error) showMsg(`Could not add term: ${error.message}`, "error");
+    else showMsg("Term added.", "success");
     setBusy(false);
     load();
   };
@@ -124,11 +128,12 @@ export default function Setup() {
       .from("schools")
       .update({ [`reg_${role}_open`]: open })
       .eq("id", school.id);
-    setMsg(
-      error
-        ? `Could not change: ${error.message}`
-        : `${role[0].toUpperCase() + role.slice(1)} registration ${open ? "opened" : "closed"}.`,
-    );
+    if (error) showMsg(`Could not change: ${error.message}`, "error");
+    else
+      showMsg(
+        `${role[0].toUpperCase() + role.slice(1)} registration ${open ? "opened" : "closed"}.`,
+        "success",
+      );
     setBusy(false);
     load();
   };
@@ -140,7 +145,8 @@ export default function Setup() {
       .from("schools")
       .update({ reg_teacher_open: true, reg_student_open: true, reg_parent_open: true })
       .eq("id", school.id);
-    setMsg(error ? `Could not change: ${error.message}` : "All three registration phases opened.");
+    if (error) showMsg(`Could not change: ${error.message}`, "error");
+    else showMsg("All three registration phases opened.", "success");
     setBusy(false);
     load();
   };
@@ -151,7 +157,7 @@ export default function Setup() {
     if (!school) return;
     const amount = Number(feeAmount);
     if (feeRequired && (!Number.isFinite(amount) || amount <= 0)) {
-      setMsg("Enter a fee above ₦0, or switch the fee off for free applications.");
+      showMsg("Enter a fee above ₦0, or switch the fee off for free applications.", "error");
       return;
     }
     setBusy(true);
@@ -162,13 +168,14 @@ export default function Setup() {
         admission_fee_required: feeRequired,
       })
       .eq("id", school.id);
-    setMsg(
-      error
-        ? `Could not save the fee: ${error.message}`
-        : feeRequired
+    if (error) showMsg(`Could not save the fee: ${error.message}`, "error");
+    else
+      showMsg(
+        feeRequired
           ? `Admission form fee set - ₦${amount.toLocaleString()} per application (test checkout).`
           : "Admission form fee switched off - applications are free.",
-    );
+        "success",
+      );
     setBusy(false);
     load();
   };
@@ -181,7 +188,7 @@ export default function Setup() {
     const day = daySetupFee.trim() === "" ? 0 : Number(daySetupFee);
     const boarding = boardingSetupFee.trim() === "" ? 0 : Number(boardingSetupFee);
     if (!Number.isFinite(day) || day < 0 || !Number.isFinite(boarding) || boarding < 0) {
-      setMsg("Enter a setup fee of ₦0 or more, or leave it blank for no fee.");
+      showMsg("Enter a setup fee of ₦0 or more, or leave it blank for no fee.", "error");
       return;
     }
     setBusy(true);
@@ -189,11 +196,12 @@ export default function Setup() {
       .from("schools")
       .update({ day_setup_fee: day, boarding_setup_fee: boarding })
       .eq("id", school.id);
-    setMsg(
-      error
-        ? `Could not save the setup fees: ${error.message}`
-        : "Setup fees saved - day pupils and boarding pupils are charged their own fee at registration.",
-    );
+    if (error) showMsg(`Could not save the setup fees: ${error.message}`, "error");
+    else
+      showMsg(
+        "Setup fees saved - day pupils and boarding pupils are charged their own fee at registration.",
+        "success",
+      );
     setBusy(false);
     load();
   };
@@ -209,13 +217,14 @@ export default function Setup() {
       .from("schools")
       .update({ weekly_digest_enabled: on })
       .eq("id", school.id);
-    setMsg(
-      error
-        ? `Could not change: ${error.message}`
-        : on
+    if (error) showMsg(`Could not change: ${error.message}`, "error");
+    else
+      showMsg(
+        on
           ? "Weekly summaries switched on - non-urgent parent notifications now wait for the weekly summary."
           : "Weekly summaries switched off - parents are notified straight away again.",
-    );
+        "success",
+      );
     setBusy(false);
     load();
   };
@@ -229,7 +238,7 @@ export default function Setup() {
           Signed in as {profile.role.replace("_", " ")} - read-only view.
         </div>
       )}
-      {msg && <p className="mb-4 text-sm font-medium text-royal">{msg}</p>}
+      <Toast message={msg?.text ?? null} kind={msg?.kind} onDismiss={() => setMsg(null)} />
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <h2 className="mb-3 font-semibold">Registration phases</h2>
