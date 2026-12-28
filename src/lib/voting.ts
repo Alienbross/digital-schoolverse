@@ -93,13 +93,68 @@ type OkResult<T> = { ok: true; data: T };
 type ErrResult = { ok: false; error: string };
 type Result<T> = OkResult<T> | ErrResult;
 
-/** A vote can be voted in right now: status Open and inside its
- *  open / close window (either end may be blank = no limit). */
+export type VoteComputedStatus = "upcoming" | "open" | "closed";
+
+/** Where a vote stands right now, worked out from its open / close
+ *  times as well as the stored status. The stored status only flips
+ *  when an admin closes a vote by hand, so a vote whose closing
+ *  time has passed must still read as closed (and one whose opening
+ *  time is still ahead as upcoming) without anyone touching it.
+ *  Either end may be blank = no limit. At the exact closing moment
+ *  the vote is closed; at the exact opening moment it is open. */
+export function voteStatus(
+  vote: Pick<Vote, "status" | "opens_at" | "closes_at">,
+  now: Date = new Date(),
+): VoteComputedStatus {
+  if (vote.status === "Closed") return "closed";
+  if (vote.closes_at && new Date(vote.closes_at) <= now) return "closed";
+  if (vote.opens_at && new Date(vote.opens_at) > now) return "upcoming";
+  return "open";
+}
+
+/** A vote can be voted in right now. Always agrees with the list
+ *  status, because both come from voteStatus. */
 export function isVoteOpen(vote: Vote, now: Date = new Date()): boolean {
-  if (vote.status !== "Open") return false;
-  if (vote.opens_at && new Date(vote.opens_at) > now) return false;
-  if (vote.closes_at && new Date(vote.closes_at) < now) return false;
-  return true;
+  return voteStatus(vote, now) === "open";
+}
+
+// ---------------------------------------------------------------- Lagos time
+// Vote times are typed into a datetime-local field as Africa/Lagos
+// wall-clock time. Lagos is UTC+1 all year (no daylight saving), so
+// the conversion is a fixed one-hour shift. Storing the raw field
+// value instead would let the database read it as UTC and shift
+// every vote by an hour.
+
+/** "2026-12-28T15:00" typed as Lagos time -> the correct instant
+ *  as an ISO string. Null when the value is blank or not a date. */
+export function lagosLocalToIso(value: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value.trim());
+  if (!m) return null;
+  const [, y, mo, d, h, mi, sec] = m;
+  const date = new Date(
+    Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h) - 1, Number(mi), Number(sec ?? 0)),
+  );
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+/** The current Lagos wall-clock time as a datetime-local value,
+ *  for the min attribute on the open / close fields. */
+export function nowLagosLocalInputValue(now: Date = new Date()): string {
+  const lagos = new Date(now.getTime() + 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${lagos.getUTCFullYear()}-${pad(lagos.getUTCMonth() + 1)}-${pad(lagos.getUTCDate())}` +
+    `T${pad(lagos.getUTCHours())}:${pad(lagos.getUTCMinutes())}`
+  );
+}
+
+/** A stored vote time shown back in Africa/Lagos time, whatever
+ *  timezone the viewer's device is set to. */
+export function formatVoteDateTime(iso: string | null): string {
+  if (!iso) return "No date set";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "No date set";
+  return date.toLocaleString(undefined, { timeZone: "Africa/Lagos" });
 }
 
 /** Classes of one school, for the admin audience picker. */
@@ -206,23 +261,23 @@ export function isEligibleForVote(
   }
 }
 
-/** Open and closed votes this user is eligible for, plus the ids of
- *  votes they have already voted in. Admins and the platform owner
+/** Votes this user is eligible for, bucketed by computed status
+ *  (upcoming / open / closed from the open and close times, not the
+ *  stored status alone), plus the ids of votes they have already
+ *  voted in. `votes` is the full eligible list, so an open page can
+ *  re-bucket locally as time passes. Admins and the platform owner
  *  see every vote in the school (they manage votes, they do not vote). */
 export async function fetchVotesForUser(
   schoolId: string,
   user: VotingUser,
   classIds: string[],
 ): Promise<{
+  votes: VoteWithOptions[];
   open: VoteWithOptions[];
+  upcoming: VoteWithOptions[];
   closed: VoteWithOptions[];
   votedVoteIds: string[];
 }> {
-  const empty = { open: [], closed: [], votedVoteIds: [] } as {
-    open: VoteWithOptions[];
-    closed: VoteWithOptions[];
-    votedVoteIds: string[];
-  };
   const { data } = await supabase
     .from("votes")
     .select("*, vote_options(*)")
@@ -250,9 +305,12 @@ export async function fetchVotesForUser(
     .eq("voter_id", user.id);
   const votedVoteIds = [...new Set(((ballots as { vote_id: string }[] | null) ?? []).map((b) => b.vote_id))];
 
+  const now = new Date();
   return {
-    open: eligible.filter((v) => v.status === "Open"),
-    closed: eligible.filter((v) => v.status === "Closed"),
+    votes: eligible,
+    open: eligible.filter((v) => voteStatus(v, now) === "open"),
+    upcoming: eligible.filter((v) => voteStatus(v, now) === "upcoming"),
+    closed: eligible.filter((v) => voteStatus(v, now) === "closed"),
     votedVoteIds,
   };
 }
@@ -276,7 +334,13 @@ export async function castVote(
   const vote = voteRow as Vote | null;
   if (!vote) return { ok: false, error: "This vote no longer exists." };
   if (!isVoteOpen(vote)) {
-    return { ok: false, error: "This vote is closed - you can no longer vote in it." };
+    return {
+      ok: false,
+      error:
+        voteStatus(vote) === "upcoming"
+          ? "This vote has not opened yet - check the opening time and come back then."
+          : "This vote is closed - you can no longer vote in it.",
+    };
   }
 
   const { data: optionRow } = await supabase
@@ -321,7 +385,8 @@ export async function castVote(
 }
 
 /** Per-option counts for one vote. Only callable once the vote is
- *  closed - results never show while voting is still open. */
+ *  closed (closed by hand, or its closing time has passed) -
+ *  results never show while voting is still open or upcoming. */
 export async function fetchVoteResults(
   voteId: string,
 ): Promise<Result<{ vote: VoteWithOptions; results: VoteResult[]; total: number }>> {
@@ -332,7 +397,7 @@ export async function fetchVoteResults(
     .maybeSingle();
   const row = voteRow as (Vote & { vote_options: VoteOption[] }) | null;
   if (!row) return { ok: false, error: "This vote no longer exists." };
-  if (row.status !== "Closed") {
+  if (voteStatus(row) !== "closed") {
     return { ok: false, error: "Results show only after the vote closes." };
   }
   const options = [...(row.vote_options ?? [])].sort((a, b) => a.sort_order - b.sort_order);
@@ -441,6 +506,17 @@ export async function createVote(
   if (options.length < 2) return { ok: false, error: "Add at least two options." };
   if (audienceNeedsClass(input.audienceType) && !input.classId) {
     return { ok: false, error: "Pick the class this vote is for." };
+  }
+  const opens = input.opensAt ? new Date(input.opensAt) : null;
+  const closes = input.closesAt ? new Date(input.closesAt) : null;
+  if ((opens && Number.isNaN(opens.getTime())) || (closes && Number.isNaN(closes.getTime()))) {
+    return { ok: false, error: "Check the opening and closing times - one of them is not a valid date." };
+  }
+  if (opens && closes && closes <= opens) {
+    return { ok: false, error: "The closing time must be after the opening time." };
+  }
+  if (closes && closes <= new Date()) {
+    return { ok: false, error: "Pick a closing time in the future - that time has already passed." };
   }
 
   const { data: voteRow, error: voteError } = await supabase
