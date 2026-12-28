@@ -20,6 +20,8 @@ const SCHOOL_NAV = [
   { href: "/setup", label: "School Setup" },
   { href: "/registration", label: "Registration & Approvals" },
   { href: "/classes", label: "Classes & Arms" },
+  { href: "/timetable", label: "Timetable" },
+  { href: "/duty-roster", label: "Duty Roster" },
   { href: "/subjects", label: "Subjects" },
   { href: "/students", label: "Students" },
   { href: "/assessments", label: "Assessments" },
@@ -63,6 +65,8 @@ const MANAGER_NAV = [
 // Board nav above.
 const TEACHER_NAV = [
   { href: "/teacher", label: "Teacher workspace" },
+  { href: "/teacher?tab=timetable", label: "My Timetable" },
+  { href: "/teacher?tab=duties", label: "My Duties" },
   { href: "/teacher?tab=ai", label: "AI Teacher Assistant" },
   { href: "/votes", label: "Voting" },
   { href: "/news", label: "School News" },
