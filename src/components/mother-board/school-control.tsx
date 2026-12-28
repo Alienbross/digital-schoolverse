@@ -21,6 +21,7 @@ import {
   primaryColorLabel,
 } from "@/lib/branding";
 import PasswordInput from "@/components/password-input";
+import { fetchStaffSettings, isStaffAttendanceMissing, STAFF_ATTENDANCE_MIGRATION_MSG, type StaffAttendanceSettings } from "@/lib/staff-attendance";
 import { btnCls, Card, inputCls, labelCls } from "@/components/ui";
 
 const ROLES: Role[] = ["school_admin", "teacher", "student", "parent"];
@@ -461,6 +462,7 @@ export function SchoolControlContent({
             cannot.
           </p>
         </Card>
+        <StaffAttendanceRadiusCard schoolId={school.id} schoolName={school.name} onMsg={setMsg} />
         <Card>
           <h2 className="mb-3 font-semibold">Primary colour</h2>
           <p className="mb-3 flex items-center gap-2 rounded-lg bg-mist px-3 py-2 text-sm">
@@ -599,5 +601,143 @@ export function SchoolControlContent({
         </Card>
       </div>
     </div>
+  );
+}
+
+/** Mother Board (platform owner only - rendered inside the
+ *  !managerView block): set this school's staff-attendance
+ *  clock-in radius, e.g. a bigger compound needs more than the
+ *  200 m default. Same settings row the school admin edits under
+ *  Staff Attendance - last writer wins, both places show the
+ *  current value. RLS (migration 0056) allows the platform owner
+ *  to insert/update settings for any school. Before 0056 runs,
+ *  says so plainly. */
+function StaffAttendanceRadiusCard({
+  schoolId,
+  schoolName,
+  onMsg,
+}: {
+  schoolId: string;
+  schoolName: string;
+  onMsg: (msg: string) => void;
+}) {
+  const [settings, setSettings] = useState<StaffAttendanceSettings | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const [radius, setRadius] = useState("200");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const { settings: s, missing: m } = await fetchStaffSettings(schoolId);
+      if (!live) return;
+      setSettings(s);
+      setMissing(m);
+      if (s) setRadius(String(s.radius_m));
+      setLoaded(true);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [schoolId]);
+
+  const save = async () => {
+    const radiusM = Number(radius);
+    if (!Number.isFinite(radiusM) || radiusM < 20 || radiusM > 5000) {
+      onMsg("Radius must be between 20 and 5000 metres.");
+      return;
+    }
+    setSaving(true);
+    try {
+      // Update the existing row, or create one with defaults plus
+      // this radius - never overwrite the admin's other settings.
+      const { data, error } = settings
+        ? await supabase
+            .from("staff_attendance_settings")
+            .update({ radius_m: Math.round(radiusM), updated_at: new Date().toISOString() })
+            .eq("school_id", schoolId)
+            .select("*")
+            .single()
+        : await supabase
+            .from("staff_attendance_settings")
+            .insert({ school_id: schoolId, radius_m: Math.round(radiusM) })
+            .select("*")
+            .single();
+      if (error) {
+        onMsg(
+          isStaffAttendanceMissing(error)
+            ? STAFF_ATTENDANCE_MIGRATION_MSG
+            : `Could not save the radius: ${error.message}`,
+        );
+        return;
+      }
+      setSettings(data as StaffAttendanceSettings);
+      onMsg(
+        `${schoolName} staff clock-in radius set to ${Math.round(radiusM)} m. Staff can clock in any time of day inside that area.`,
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card>
+      <h2 className="mb-3 font-semibold">Staff attendance radius</h2>
+      {!loaded ? (
+        <p className="text-sm text-slate-500">Loading...</p>
+      ) : missing ? (
+        <p className="text-sm text-slate-500">{STAFF_ATTENDANCE_MIGRATION_MSG}</p>
+      ) : (
+        <>
+          <p className="mb-3 text-sm text-slate-500">
+            {settings
+              ? `Current radius ${settings.radius_m} m. School location ${
+                  settings.latitude !== null && settings.longitude !== null
+                    ? "is set"
+                    : "is not set yet - the school admin sets it under Staff Attendance"
+                }. Resumption ${settings.resumption_time.slice(0, 5)} (grace ${settings.grace_minutes} min).`
+              : "Staff attendance is not set up for this school yet. Setting a radius here creates the settings with defaults - the school admin still sets the school location."}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {[100, 200, 300, 500, 1000].map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setRadius(String(r))}
+                className={`rounded-full px-4 py-2 text-sm font-semibold ${
+                  Number(radius) === r
+                    ? "bg-royal text-white"
+                    : "border border-line bg-white text-slate-600"
+                }`}
+              >
+                {r} m
+              </button>
+            ))}
+            <label className="flex items-center gap-2 text-sm">
+              <span className="text-slate-500">Custom</span>
+              <input
+                type="number"
+                min={20}
+                max={5000}
+                className={`${inputCls} w-28`}
+                value={radius}
+                onChange={(e) => setRadius(e.target.value)}
+                aria-label="Custom radius in metres"
+              />
+              <span className="text-slate-500">metres</span>
+            </label>
+          </div>
+          <button type="button" className={`${btnCls} mt-3`} disabled={saving} onClick={() => void save()}>
+            {saving ? "Saving..." : "Save radius"}
+          </button>
+          <p className="mt-2 text-xs text-slate-400">
+            For bigger compounds that need more than 200 m. The school admin sees the
+            same value under Staff Attendance and can also change it - last save wins.
+            Only you see this card, on the Mother Board.
+          </p>
+        </>
+      )}
+    </Card>
   );
 }
