@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import {
   COMPLAINT_CATEGORIES,
@@ -46,6 +46,10 @@ export default function ComplaintWizard({
   const [priority, setPriority] = useState("Medium");
   const [msg, setMsg] = useState("");
   const [doneRef, setDoneRef] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  // Ref guard as well as the sending state: a fast double tap can
+  // fire twice before React re-renders the disabled button.
+  const sendingRef = useRef(false);
 
   const isBullying = category === "Bullying";
   const finalPriority = isBullying ? "Urgent" : priority;
@@ -62,32 +66,43 @@ export default function ComplaintWizard({
             : true;
 
   const submit = async () => {
-    const ref = await nextComplaintRef(schoolId);
-    const { error } = await supabase.from("complaints").insert({
-      school_id: schoolId,
-      student_id: studentId || null,
-      reference: ref,
-      raised_by: raisedBy,
-      reporter_name: reporterName || null,
-      reporter_contact: contact.trim() || null,
-      category,
-      priority: finalPriority,
-      subject: subject.trim(),
-      details: details.trim(),
-      status: "Open",
-      source: "Online form",
-      guided_when: when.trim() || null,
-      guided_where: where.trim() || null,
-      guided_who: who.trim() || null,
-      desired_outcome: outcome.trim() || null,
-    });
-    if (error) {
-      setMsg(`Could not send: ${error.message}`);
-      return;
-    }
-    setDoneRef(ref);
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setSending(true);
     setMsg("");
-    onSubmitted?.();
+    try {
+      const ref = await nextComplaintRef(schoolId);
+      const { error } = await supabase.from("complaints").insert({
+        school_id: schoolId,
+        student_id: studentId || null,
+        reference: ref,
+        raised_by: raisedBy,
+        reporter_name: reporterName || null,
+        reporter_contact: contact.trim() || null,
+        category,
+        priority: finalPriority,
+        subject: subject.trim(),
+        details: details.trim(),
+        status: "Open",
+        source: "Online form",
+        guided_when: when.trim() || null,
+        guided_where: where.trim() || null,
+        guided_who: who.trim() || null,
+        desired_outcome: outcome.trim() || null,
+      });
+      if (error) {
+        setMsg(`Could not send: ${error.message}`);
+        return;
+      }
+      setDoneRef(ref);
+      setMsg("");
+      onSubmitted?.();
+    } catch {
+      setMsg("Could not send. Please check your connection and try again.");
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
   };
 
   if (doneRef) {
@@ -214,16 +229,18 @@ export default function ComplaintWizard({
       {msg && <p className="mt-3 text-sm font-medium text-red-700">{msg}</p>}
       <div className="mt-4 flex gap-2">
         {step > 0 && (
-          <button className="rounded-lg border border-line px-4 py-2 text-sm font-semibold" onClick={() => setStep(step - 1)}>
+          <button className="rounded-lg border border-line px-4 py-2 text-sm font-semibold" disabled={sending} onClick={() => setStep(step - 1)}>
             ← Back
           </button>
         )}
         {step < 4 ? (
-          <button className={btnCls} disabled={!canNext} onClick={() => setStep(step + 1)}>
+          <button className={btnCls} disabled={!canNext || sending} onClick={() => setStep(step + 1)}>
             Next →
           </button>
         ) : (
-          <button className={btnCls} onClick={submit}>Send complaint</button>
+          <button className={btnCls} disabled={sending} onClick={() => void submit()}>
+            {sending ? "Sending…" : "Send complaint"}
+          </button>
         )}
       </div>
     </Card>
