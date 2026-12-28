@@ -22,6 +22,15 @@
 :root {
   --background: #f8fafc;
   --foreground: #0f172a;
+  /* Success / error message tokens (QA item 5). Text on its
+   * background is 5.9:1 (error) and 6.8:1 (success) in light,
+   * 8.5:1 and 10.6:1 in dark - above the 4.5:1 floor in both. */
+  --dsv-error: #b91c1c;
+  --dsv-error-bg: #fef2f2;
+  --dsv-error-border: #fca5a5;
+  --dsv-success: #166534;
+  --dsv-success-bg: #f0fdf4;
+  --dsv-success-border: #86efac;
 }
 
 /* Dark theme (deep navy #0B1220). Applied by toggling the `dark` class on
@@ -31,6 +40,12 @@
 .dark {
   --background: #0b1220;
   --foreground: #e2e8f0;
+  --dsv-error: #fca5a5;
+  --dsv-error-bg: #450a0a;
+  --dsv-error-border: #b91c1c;
+  --dsv-success: #86efac;
+  --dsv-success-bg: #052e16;
+  --dsv-success-border: #166534;
 }
 
 .dark body {
@@ -406,4 +421,60 @@ button:active:not(:disabled) {
 }
 @media (prefers-reduced-motion: reduce) {
   .dsv-alarm-pulse { animation: none; }
+}
+
+/* Shared success / error messages + toast (QA items 2, 3, 5, 27).
+ * Colours come from the --dsv-* tokens above, so light and dark
+ * both stay readable. The toast entrance is opacity/transform
+ * only, 200ms, and never blocks or delays page loading. */
+.dsv-msg-error,
+.dsv-toast-error {
+  background-color: var(--dsv-error-bg);
+  border-color: var(--dsv-error-border);
+  color: var(--dsv-error);
+}
+
+.dsv-msg-success,
+.dsv-toast-success {
+  background-color: var(--dsv-success-bg);
+  border-color: var(--dsv-success-border);
+  color: var(--dsv-success);
+}
+
+.dsv-text-error {
+  color: var(--dsv-error);
+}
+
+.dsv-text-success {
+  color: var(--dsv-success);
+}
+
+.dsv-toast {
+  animation: dsv-toast-in 200ms ease-out both;
+}
+
+@keyframes dsv-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* SearchSelect highlighted option (keyboard / hover). */
+.dsv-option-highlighted {
+  background-color: #e0eaff;
+}
+
+.dark .dsv-option-highlighted {
+  background-color: #1e3a5f;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dsv-toast {
+    animation: none !important;
+  }
 }
