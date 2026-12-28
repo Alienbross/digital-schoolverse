@@ -30,6 +30,7 @@ import {
   type TeacherReminder,
 } from "@/lib/teacher-reminders";
 import TeacherTimetable from "@/components/workspace/teacher-timetable";
+import StaffClockCard from "@/components/workspace/staff-clock-card";
 import MyDuties from "@/components/workspace/my-duties";
 import MessagesPanel from "@/components/workspace/messages-panel";
 import ComplaintWizard from "@/components/workspace/complaint-wizard";
@@ -333,11 +334,14 @@ export default function TeacherWorkspace() {
             {teachers.length === 0 && <p className="mt-2 text-sm text-slate-500">No teachers in this school yet - add them under Teachers &amp; Staff first.</p>}
           </Card>
         ) : (
-          <Card>
-            <p className="text-sm text-slate-500">
-              Your teacher record is not linked yet - ask your school admin to link it.
-            </p>
-          </Card>
+          <>
+            <StaffClockCard />
+            <Card>
+              <p className="text-sm text-slate-500">
+                Your teacher record is not linked yet - ask your school admin to link it.
+              </p>
+            </Card>
+          </>
         )}
       </div>
     );
@@ -350,6 +354,7 @@ export default function TeacherWorkspace() {
         title={`Teacher workspace${me ? ` - ${me.first_name} ${me.last_name}` : ""}`}
         sub={schoolName || "Your classes, registers, scores and lesson notes."}
       />
+      {!isPreview && !isPending && <StaffClockCard />}
       {isPreview && (
         <div className="mb-4 flex items-center gap-2 text-sm">
           <label className="font-semibold text-slate-600">Viewing as teacher:</label>
