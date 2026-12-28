@@ -55,7 +55,7 @@ type ProfileLite = {
   teacher_id: string | null;
 };
 
-const DEFAULT_SETTINGS: Omit<StaffAttendanceSettings, "school_id" | "morning_summary_sent_on"> = {
+const DEFAULT_SETTINGS: Omit<StaffAttendanceSettings, "school_id" | "morning_summary_sent_on" | "clockin_reminder_sent_on"> = {
   enabled: true,
   resumption_time: "07:30",
   grace_minutes: 10,
@@ -65,6 +65,7 @@ const DEFAULT_SETTINGS: Omit<StaffAttendanceSettings, "school_id" | "morning_sum
   longitude: null,
   radius_m: 200,
   location_required: true,
+  clock_out_enabled: false,
   allowed_methods: ["location", "manual"],
 };
 
@@ -919,7 +920,7 @@ function SettingsForm({
   onSaved: (s: StaffAttendanceSettings) => void;
   onError: (msg: string) => void;
 }) {
-  const base = initial ?? { ...DEFAULT_SETTINGS, school_id: schoolId, morning_summary_sent_on: null };
+  const base = initial ?? { ...DEFAULT_SETTINGS, school_id: schoolId, morning_summary_sent_on: null, clockin_reminder_sent_on: null };
   const [enabled, setEnabled] = useState(base.enabled);
   const [resumption, setResumption] = useState(base.resumption_time.slice(0, 5));
   const [grace, setGrace] = useState(String(base.grace_minutes));
@@ -929,6 +930,7 @@ function SettingsForm({
   const [lng, setLng] = useState(base.longitude !== null ? String(base.longitude) : "");
   const [radius, setRadius] = useState(String(base.radius_m));
   const [locationRequired, setLocationRequired] = useState(base.location_required);
+  const [clockOutEnabled, setClockOutEnabled] = useState(base.clock_out_enabled);
   const [methods, setMethods] = useState<string[]>(base.allowed_methods);
   const [geoMsg, setGeoMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [locating, setLocating] = useState(false);
@@ -1027,6 +1029,7 @@ function SettingsForm({
         longitude: ln,
         radius_m: Math.round(radiusM),
         location_required: locationRequired,
+        clock_out_enabled: clockOutEnabled,
         allowed_methods: methods,
         updated_by: profileId,
         updated_at: new Date().toISOString(),
@@ -1053,102 +1056,171 @@ function SettingsForm({
   const toggleMethod = (m: string) =>
     setMethods((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]));
 
+  const radiusPresets = [100, 200, 300, 500];
+  const locationSet = Boolean(lat && lng);
+
   return (
     <div className="mb-4">
       <Card>
-        <h2 className="font-semibold">Settings</h2>
+        <h2 className="font-semibold">Set up staff attendance</h2>
         <p className="mb-3 mt-1 text-sm text-slate-500">
           {initial
-            ? "Saved settings are live for staff clock-in."
-            : "Not set up yet. Set the resumption time and school location, then save - staff can clock in from then on."}
+            ? "Saved settings are live. Staff can clock in any time of day inside the school area - resumption time only decides On time or Late."
+            : "Four quick steps, then staff can clock in any time of day inside the school area."}
         </p>
         <form onSubmit={save}>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <label className={labelCls} htmlFor="sa-resumption">Resumption time</label>
-              <input id="sa-resumption" type="time" className={inputCls} value={resumption} onChange={(e) => setResumption(e.target.value)} />
-            </div>
-            <div>
-              <label className={labelCls} htmlFor="sa-grace">Grace minutes</label>
-              <input id="sa-grace" type="number" min={0} max={240} className={inputCls} value={grace} onChange={(e) => setGrace(e.target.value)} />
-            </div>
-            <div>
-              <label className={labelCls} htmlFor="sa-closing">Closing time (optional)</label>
-              <input id="sa-closing" type="time" className={inputCls} value={closing} onChange={(e) => setClosing(e.target.value)} />
-            </div>
-            <div>
-              <label className={labelCls} htmlFor="sa-flag">Absent flag time (optional)</label>
-              <input id="sa-flag" type="time" className={inputCls} value={absentFlag} onChange={(e) => setAbsentFlag(e.target.value)} />
-              <p className="mt-1 text-xs text-slate-500">
-                After this time, staff not in show as Absent and admins get the morning summary.
+          <ol className="space-y-4">
+            <li>
+              <p className="text-sm font-semibold">1. School location</p>
+              <p className="mt-1 text-sm text-slate-500">
+                {locationSet
+                  ? `Location set (${lat}, ${lng}). Staff must be inside the area below to clock in.`
+                  : "Stand at the centre of the school compound and tap the button."}
               </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50"
+                  onClick={() => void useMyLocation()}
+                  disabled={locating}
+                >
+                  {locating ? "Reading location..." : locationSet ? "Update to my current location" : "Use my current location"}
+                </button>
+                {locationSet && (
+                  <button
+                    type="button"
+                    className="rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50"
+                    onClick={() => void testDistance()}
+                    disabled={locating}
+                  >
+                    Test my distance
+                  </button>
+                )}
+              </div>
+            </li>
+            <li>
+              <p className="text-sm font-semibold">2. Clock-in area (radius)</p>
+              <p className="mt-1 text-sm text-slate-500">
+                How far from the school point staff can clock in. Bigger compound, bigger radius.
+                The platform owner can also set this from the Mother Board.
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {radiusPresets.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setRadius(String(r))}
+                    className={`rounded-full px-4 py-2 text-sm font-semibold ${
+                      Number(radius) === r
+                        ? "bg-royal text-white"
+                        : "border border-line bg-white text-slate-600"
+                    }`}
+                  >
+                    {r} m
+                  </button>
+                ))}
+                <label className="flex items-center gap-2 text-sm">
+                  <span className="text-slate-500">Custom</span>
+                  <input
+                    id="sa-radius"
+                    type="number"
+                    min={20}
+                    max={5000}
+                    className={`${inputCls} w-28`}
+                    value={radius}
+                    onChange={(e) => setRadius(e.target.value)}
+                    aria-label="Custom radius in metres"
+                  />
+                  <span className="text-slate-500">metres</span>
+                </label>
+              </div>
+            </li>
+            <li>
+              <p className="text-sm font-semibold">3. Resumption time</p>
+              <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:max-w-md">
+                <div>
+                  <label className={labelCls} htmlFor="sa-resumption">Resumption time</label>
+                  <input id="sa-resumption" type="time" className={inputCls} value={resumption} onChange={(e) => setResumption(e.target.value)} />
+                </div>
+                <div>
+                  <label className={labelCls} htmlFor="sa-grace">Grace minutes</label>
+                  <input id="sa-grace" type="number" min={0} max={240} className={inputCls} value={grace} onChange={(e) => setGrace(e.target.value)} />
+                </div>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">
+                Only decides the On time / Late label. Staff can still clock in later in the day.
+              </p>
+            </li>
+            <li>
+              <p className="text-sm font-semibold">4. Clock-out</p>
+              <label className="mt-2 flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={clockOutEnabled} onChange={(e) => setClockOutEnabled(e.target.checked)} />
+                Staff also clock out when leaving
+              </label>
+              <p className="mt-1 text-xs text-slate-500">
+                Off by default - the clock-in date and time alone complete the record.
+                Turn it on only if you want leaving times too.
+              </p>
+            </li>
+          </ol>
+
+          <details className="mt-4 rounded-xl border border-line p-3">
+            <summary className="cursor-pointer text-sm font-semibold">More options</summary>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label className={labelCls} htmlFor="sa-closing">Closing time (optional)</label>
+                <input id="sa-closing" type="time" className={inputCls} value={closing} onChange={(e) => setClosing(e.target.value)} />
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="sa-flag">Absent flag time (optional)</label>
+                <input id="sa-flag" type="time" className={inputCls} value={absentFlag} onChange={(e) => setAbsentFlag(e.target.value)} />
+                <p className="mt-1 text-xs text-slate-500">
+                  After this time, staff not in show as Absent and admins get the morning summary.
+                  The avatar clock-in prompt also stops then.
+                </p>
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="sa-lat">School latitude</label>
+                <input id="sa-lat" inputMode="decimal" className={inputCls} value={lat} onChange={(e) => setLat(e.target.value)} placeholder="e.g. 6.524379" />
+              </div>
+              <div>
+                <label className={labelCls} htmlFor="sa-lng">School longitude</label>
+                <input id="sa-lng" inputMode="decimal" className={inputCls} value={lng} onChange={(e) => setLng(e.target.value)} placeholder="e.g. 3.379206" />
+              </div>
+              <div className="flex flex-col justify-end gap-2 text-sm">
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+                  Staff attendance on
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={locationRequired} onChange={(e) => setLocationRequired(e.target.checked)} />
+                  Location required to clock in
+                </label>
+              </div>
             </div>
-            <div>
-              <label className={labelCls} htmlFor="sa-lat">School latitude</label>
-              <input id="sa-lat" inputMode="decimal" className={inputCls} value={lat} onChange={(e) => setLat(e.target.value)} placeholder="e.g. 6.524379" />
-            </div>
-            <div>
-              <label className={labelCls} htmlFor="sa-lng">School longitude</label>
-              <input id="sa-lng" inputMode="decimal" className={inputCls} value={lng} onChange={(e) => setLng(e.target.value)} placeholder="e.g. 3.379206" />
-            </div>
-            <div>
-              <label className={labelCls} htmlFor="sa-radius">Radius (metres)</label>
-              <input id="sa-radius" type="number" min={20} max={5000} className={inputCls} value={radius} onChange={(e) => setRadius(e.target.value)} />
-            </div>
-            <div className="flex flex-col justify-end gap-2 text-sm">
+            <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
+              <span className="font-semibold text-slate-600">Allowed methods:</span>
               <label className="flex items-center gap-2">
-                <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-                Staff attendance on
+                <input type="checkbox" checked={methods.includes("location")} onChange={() => toggleMethod("location")} />
+                Phone location
               </label>
               <label className="flex items-center gap-2">
-                <input type="checkbox" checked={locationRequired} onChange={(e) => setLocationRequired(e.target.checked)} />
-                Location required to clock in
+                <input type="checkbox" checked={methods.includes("manual")} onChange={() => toggleMethod("manual")} />
+                Manual (admin marks in)
+              </label>
+              <label className="flex items-center gap-2 text-slate-400">
+                <input type="checkbox" disabled checked={methods.includes("qr")} />
+                QR code (coming later)
               </label>
             </div>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
-            <span className="font-semibold text-slate-600">Allowed methods:</span>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={methods.includes("location")} onChange={() => toggleMethod("location")} />
-              Phone location
-            </label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={methods.includes("manual")} onChange={() => toggleMethod("manual")} />
-              Manual (admin marks in)
-            </label>
-            <label className="flex items-center gap-2 text-slate-400">
-              <input type="checkbox" disabled checked={methods.includes("qr")} />
-              QR code (coming later)
-            </label>
-          </div>
-          {(lat && lng) && (
-            <p className="mt-2 text-xs text-slate-500">
-              School point: {lat}, {lng} - clock-in accepted within {radius || 200} m
-              (GPS accuracy is allowed for, so a weak indoor fix does not lock staff out).
-            </p>
-          )}
+          </details>
+
           {geoMsg && (
             <p className={`${geoMsg.ok ? msgSuccessCls : msgErrorCls} mt-3`}>{geoMsg.text}</p>
           )}
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-4">
             <button type="submit" className={btnCls} disabled={busy}>
               {busy ? "Saving..." : "Save settings"}
-            </button>
-            <button
-              type="button"
-              className="rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50"
-              onClick={() => void useMyLocation()}
-              disabled={locating}
-            >
-              {locating ? "Reading location..." : "Use my current location"}
-            </button>
-            <button
-              type="button"
-              className="rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50"
-              onClick={() => void testDistance()}
-              disabled={locating}
-            >
-              Test my distance
             </button>
           </div>
         </form>
