@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import type { ClassRow, Student, Term } from "@/lib/types";
-import { btnCls, Card, inputCls, labelCls } from "@/components/ui";
+import { btnCls, Card, inputCls, labelCls, SearchSelect } from "@/components/ui";
 import { gradeFor } from "@/components/report-card";
 import {
   DOMAIN_LABELS,
@@ -245,12 +245,19 @@ export default function AssessmentEntry({
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
-        <div>
-          <label className={labelCls}>Pupil</label>
-          <select className={inputCls} value={studentId} onChange={(e) => setStudentId(e.target.value)}>
-            {pupils.length === 0 && <option value="">- No pupils in this class -</option>}
-            {pupils.map((p) => <option key={p.id} value={p.id}>{p.first_name} {p.last_name}</option>)}
-          </select>
+        <div className="min-w-56 flex-1 sm:max-w-xs">
+          <SearchSelect
+            label="Pupil"
+            value={studentId}
+            onChange={setStudentId}
+            placeholder={pupils.length === 0 ? "- No pupils in this class -" : "- Pick a pupil -"}
+            options={pupils.map((p) => ({
+              value: p.id,
+              label: p.admission_no
+                ? `${p.first_name} ${p.last_name} (${p.admission_no})`
+                : `${p.first_name} ${p.last_name}`,
+            }))}
+          />
         </div>
         <div className="flex items-end">
           <button className={btnCls} disabled={saving || !term || !pupil} onClick={() => void save()}>
