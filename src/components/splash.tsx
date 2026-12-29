@@ -18,16 +18,18 @@ import {
  *      the first HTML, straight after the phone's own install
  *      splash (school logo on the manifest background colour -
  *      the gradient here starts from that same colour).
- *    - Pure CSS animation (globals.css), one 4.7 KB owl image.
- *      A school's own logo and name swap in from a tiny
- *      localStorage cache, or from the public branding RPC if it
- *      answers quickly; a slow answer never delays anything.
+ *    - School logo alone (2026-12-29): no ring, no name, no
+ *      tagline. The logo pops in and that is all. A school's own
+ *      logo swaps in from a tiny localStorage cache, or from the
+ *      public branding RPC if it answers quickly; a slow answer
+ *      never delays anything.
  *    - Once per session: SplashScript hides it before paint when
  *      it has already shown, and it never reappears on navigation
  *      inside the app.
- *    - Gone inside a second: fade starts at 780ms, unmounted at
- *      980ms. Content loads underneath the whole time.
- *    - prefers-reduced-motion: static logo, gone at 350ms.
+ *    - One second total, maximum: fade starts at 650ms,
+ *      unmounted by 900ms. Dashboard loads underneath the
+ *      whole time and is never blocked.
+ *    - prefers-reduced-motion: static logo, gone at 300ms.
  */
 
 const SESSION_KEY = "dsv-splash-shown";
@@ -120,11 +122,11 @@ export default function SplashScreen() {
     ).matches;
     const leaveTimer = window.setTimeout(
       () => setLeaving(true),
-      reduced ? 350 : 780,
+      reduced ? 250 : 650,
     );
     const goneTimer = window.setTimeout(
       () => setGone(true),
-      reduced ? 400 : 980,
+      reduced ? 300 : 900,
     );
     return () => {
       window.clearTimeout(leaveTimer);
@@ -149,16 +151,11 @@ export default function SplashScreen() {
       }}
     >
       <div className="dsv-splash-logo">
-        <svg className="dsv-splash-ring" viewBox="0 0 136 136">
-          <circle cx="68" cy="68" r="65" />
-        </svg>
         {/* Plain img on purpose: the splash must paint instantly,
             with no image optimiser round-trip. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={brand.logo ?? OWL} alt="" width={116} height={116} />
       </div>
-      <p className="dsv-splash-name">{brand.name}</p>
-      <p className="dsv-splash-sub">One portal for your whole school</p>
     </div>
   );
 }
