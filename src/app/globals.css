@@ -225,7 +225,9 @@ button:active:not(:disabled) {
   }
 }
 
-/* Splash screen + route loader (2026-12-19): pure CSS, transform
+/* Splash screen + route loader: splash simplified 2026-12-29 to
+ * the school logo alone popping in, gone inside one second.
+ * Pure CSS, transform
  * and opacity only, no libraries and one 4.7 KB image, so opening
  * the portal is not slowed at all. The splash is server-rendered
  * (it paints with the first HTML, straight after the phone's own
@@ -244,7 +246,6 @@ button:active:not(:disabled) {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 20px;
   transition: opacity 200ms ease;
 }
 
@@ -257,7 +258,7 @@ button:active:not(:disabled) {
   position: relative;
   width: 116px;
   height: 116px;
-  animation: dsv-splash-pop 450ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  animation: dsv-splash-pop 350ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
 
 .dsv-splash-logo img {
@@ -268,29 +269,6 @@ button:active:not(:disabled) {
   box-shadow: 0 18px 40px rgba(2, 6, 23, 0.45);
 }
 
-/* Thin ring sweeping around the logo while the portal opens. */
-.dsv-splash-ring {
-  position: absolute;
-  inset: -10px;
-  transform: rotate(-90deg);
-}
-
-.dsv-splash-ring circle {
-  fill: none;
-  stroke: #38bdf8;
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-dasharray: 408;
-  stroke-dashoffset: 408;
-  animation: dsv-splash-ring 780ms ease-out both;
-}
-
-@keyframes dsv-splash-ring {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
 @keyframes dsv-splash-pop {
   from {
     opacity: 0;
@@ -299,34 +277,6 @@ button:active:not(:disabled) {
   to {
     opacity: 1;
     transform: scale(1) translateY(0);
-  }
-}
-
-.dsv-splash-name {
-  max-width: 86vw;
-  text-align: center;
-  color: #ffffff;
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  animation: dsv-splash-rise 450ms ease-out 140ms both;
-}
-
-.dsv-splash-sub {
-  margin-top: -12px;
-  color: rgba(255, 255, 255, 0.75);
-  font-size: 13px;
-  animation: dsv-splash-rise 450ms ease-out 240ms both;
-}
-
-@keyframes dsv-splash-rise {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -393,16 +343,10 @@ button:active:not(:disabled) {
   .dsv-shimmer,
   .dsv-typing span,
   .dsv-splash-logo,
-  .dsv-splash-name,
-  .dsv-splash-sub,
   .dsv-loader-logo {
     animation: none !important;
   }
 
-  .dsv-splash-ring circle {
-    animation: none !important;
-    stroke-dashoffset: 0;
-  }
 
   .dsv-splash {
     transition: none !important;
